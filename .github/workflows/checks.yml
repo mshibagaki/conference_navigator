@@ -1,0 +1,19 @@
+name: Public template checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 scripts/privacy_check.py
+      - run: npm test
+      - run: python3 -m conference_navigator validate --data examples/synthetic/conference.json
+      # Only synthetic source is checked; no PDF inputs or generated private artifacts.

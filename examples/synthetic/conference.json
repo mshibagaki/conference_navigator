@@ -1,0 +1,284 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conference": {
+    "id": "synthetic-demo",
+    "name": "架空サンプル学会（実在の発表・人物ではありません）",
+    "timezone": "Asia/Tokyo",
+    "dates": [
+      "2099-06-01",
+      "2099-06-02"
+    ],
+    "pdfFilename": "conference.pdf",
+    "pdfPages": 5,
+    "expectedTalkCount": 7,
+    "profile": "実験手法とデータ解析の接点に関心があります。これは架空のサンプル設定です。",
+    "goals": [
+      "新しい考え方を3つ記録する",
+      "研究者に質問する"
+    ]
+  },
+  "rooms": [
+    {
+      "id": "A",
+      "label": "A会場（架空会議室）",
+      "mapId": "map"
+    },
+    {
+      "id": "B",
+      "label": "B会場（架空ホール）",
+      "mapId": "map"
+    }
+  ],
+  "assets": [
+    {
+      "id": "map",
+      "kind": "map",
+      "label": "架空の会場図",
+      "source": {
+        "pdfPage": 1
+      }
+    },
+    {
+      "id": "timetable",
+      "kind": "timetable",
+      "label": "架空の日程表",
+      "source": {
+        "pdfPage": 2
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "id": "S-A",
+      "title": "架空セッション：実験設計",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "09:00",
+      "end": "10:00",
+      "source": {
+        "pdfPage": 2
+      }
+    },
+    {
+      "id": "S-B",
+      "title": "架空セッション：データ解析",
+      "date": "2099-06-01",
+      "roomId": "B",
+      "start": "09:15",
+      "end": "10:00",
+      "source": {
+        "pdfPage": 2
+      }
+    },
+    {
+      "id": "S-L",
+      "title": "架空ランチョン",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "12:00",
+      "end": "13:00",
+      "source": {
+        "pdfPage": 2
+      }
+    },
+    {
+      "id": "S-C",
+      "title": "架空セッション：応用",
+      "date": "2099-06-02",
+      "roomId": "A",
+      "start": "10:00",
+      "end": "10:30",
+      "source": {
+        "pdfPage": 2
+      }
+    }
+  ],
+  "talks": [
+    {
+      "id": "T001",
+      "sessionId": "S-A",
+      "title": "架空発表：小規模実験の比較方法",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "09:00",
+      "end": "09:20",
+      "kind": "talk",
+      "authors": [
+        {
+          "name": "研究者A（架空）",
+          "affiliation": "架空研究所",
+          "presenting": true
+        },
+        {
+          "name": "研究者B（架空）",
+          "affiliation": "架空研究所",
+          "presenting": false
+        }
+      ],
+      "abstract": "これは表示確認専用の架空要旨です。条件の異なる実験を比較するための手順を検討した、という設定です。実際の研究結果を示していません。",
+      "focus": "比較条件が揃っているかを確認する。",
+      "question": "対照条件はどのように決めましたか？",
+      "tier": "A",
+      "recommendation": {
+        "attention": true,
+        "planned": true,
+        "scores": {
+          "R": 4,
+          "F": 3,
+          "C": 2,
+          "AI": 1
+        }
+      },
+      "source": {
+        "pdfPage": 3,
+        "printedPage": "1",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "T002",
+      "sessionId": "S-A",
+      "title": "架空発表：サンプル調製の効率化",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "09:20",
+      "end": "09:40",
+      "kind": "talk",
+      "authors": [
+        {
+          "name": "研究者C（架空）",
+          "affiliation": "架空大学",
+          "presenting": true
+        }
+      ],
+      "abstract": "表示テスト用の架空文章です。試料調製の記録と比較を行う、という設定です。",
+      "tier": "B",
+      "recommendation": {
+        "attention": true,
+        "planned": false
+      },
+      "source": {
+        "pdfPage": 3,
+        "printedPage": "1",
+        "status": "verified"
+      }
+    },
+    {
+      "id": "T003",
+      "sessionId": "S-A",
+      "title": "架空セッション内の休憩",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "09:40",
+      "end": "10:00",
+      "kind": "break",
+      "authors": [],
+      "abstract": "休憩枠を通常の演題と混同しないためのサンプルです。",
+      "tier": "C",
+      "source": {
+        "pdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "T004",
+      "sessionId": "S-B",
+      "title": "架空発表：解析モデルの評価",
+      "date": "2099-06-01",
+      "roomId": "B",
+      "start": "09:15",
+      "end": "09:35",
+      "kind": "talk",
+      "authors": [
+        {
+          "name": "研究者D（架空）",
+          "affiliation": "架空機構",
+          "presenting": true
+        }
+      ],
+      "abstract": "表示テスト用の架空要旨です。別会場の予定との重複を確認できます。",
+      "tier": "S",
+      "recommendation": {
+        "attention": true,
+        "planned": true
+      },
+      "source": {
+        "pdfPage": 4,
+        "printedPage": "2",
+        "status": "verified"
+      }
+    },
+    {
+      "id": "T005",
+      "sessionId": "S-B",
+      "title": "架空発表：可視化の工夫",
+      "date": "2099-06-01",
+      "roomId": "B",
+      "start": "09:35",
+      "end": "10:00",
+      "kind": "talk",
+      "authors": [
+        {
+          "name": "研究者E（架空）",
+          "affiliation": "架空機構",
+          "presenting": true
+        }
+      ],
+      "abstract": "表示テスト用の架空要旨です。",
+      "tier": "B",
+      "source": {
+        "pdfPage": 4,
+        "printedPage": "2",
+        "status": "verified"
+      }
+    },
+    {
+      "id": "L001",
+      "sessionId": "S-L",
+      "title": "架空ランチョン：技術紹介",
+      "date": "2099-06-01",
+      "roomId": "A",
+      "start": "12:00",
+      "end": "13:00",
+      "kind": "lunch",
+      "authors": [
+        {
+          "name": "担当者F（架空）",
+          "affiliation": "架空企業",
+          "presenting": true
+        }
+      ],
+      "abstract": "表示検証専用の架空文字列です。",
+      "tier": "B",
+      "source": {
+        "pdfPage": 5,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "T006",
+      "sessionId": "S-C",
+      "title": "架空発表：応用への展開",
+      "date": "2099-06-02",
+      "roomId": "A",
+      "start": "10:00",
+      "end": "10:30",
+      "kind": "talk",
+      "authors": [
+        {
+          "name": "研究者G（架空）",
+          "affiliation": "架空大学",
+          "presenting": true
+        }
+      ],
+      "abstract": "別日の表示を確認する架空の要旨です。",
+      "tier": "B",
+      "source": {
+        "pdfPage": 5,
+        "status": "verified"
+      }
+    }
+  ]
+}
