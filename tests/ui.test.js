@@ -5,11 +5,11 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const fixture=require('../examples/synthetic/conference.json');
 const root=path.resolve(__dirname,'..');
-function boot(folder=null){
-  const elements=new Map(),handlers={},storage={},copied=[],downloads=[];let confirmed=true;
+function boot(folder=null,options={}){
+  const elements=new Map(),handlers={},storage=options.state?{'cn.state.synthetic-demo':JSON.stringify(options.state)}:{},copied=[],downloads=[];let confirmed=true;
   function element(key=''){
-    return {id:key.replace(/^#/,''),innerHTML:'',value:key==='#nowBookmark'?'all':'',textContent:key==='#conference-data'?JSON.stringify(fixture):'',style:{setProperty(){}},dataset:{},hidden:false,open:false,tagName:'DIV',scrollHeight:180,
-      setAttribute(){},getBoundingClientRect(){return {height:70}},showModal(){this.open=true},close(){this.open=false},scrollIntoView(){},focus(){},select(){},remove(){},append(){},click(){if(this.download)downloads.push(this.download)},querySelector(s){return el(s)},querySelectorAll(){return []},addEventListener(type,fn){(handlers[key+'|'+type]??=[]).push(fn)}};
+    return {id:key.replace(/^#/,''),innerHTML:'',value:key==='#nowBookmark'?'all':'',textContent:key==='#conference-data'?JSON.stringify(options.data||fixture):'',style:{setProperty(){}},dataset:{},hidden:false,open:false,tagName:'DIV',scrollHeight:180,
+      setAttribute(){},closest(){return null},getBoundingClientRect(){return {height:70}},showModal(){this.open=true},close(){this.open=false},scrollIntoView(){},focus(){},select(){},remove(){},append(){},click(){if(this.download)downloads.push(this.download)},querySelector(s){return el(s)},querySelectorAll(){return []},addEventListener(type,fn){(handlers[key+'|'+type]??=[]).push(fn)}};
   }
   function el(key){if(!elements.has(key))elements.set(key,element(key));return elements.get(key)}
   const document={activeElement:null,hidden:false,querySelector:el,getElementById:id=>el('#'+id),querySelectorAll:()=>[],documentElement:element(),body:element(),createElement:()=>element(),execCommand:()=>true,addEventListener(type,fn){(handlers[type]??=[]).push(fn)}};
@@ -38,10 +38,10 @@ test('AI editor, defaults and talk-specific copies share the same template and r
   const x=boot();x.submit('new-note',{text:'saved rough memo',tag:''},'T001');await x.view('ai');x.inputPrompt('prep','{{演題番号}} / {{ラフメモ}}');await x.click('prompt-default','prep');x.inputPrompt('prep','temporary');await x.click('prompt-reset','prep');await x.click('prep','T001');assert.equal(x.copied.at(-1),'T001 / saved rough memo');await x.click('post','T001');assert.ok(x.copied.at(-1).includes('saved rough memo'));await x.click('markdown');assert.equal(x.downloads.at(-1),'synthetic-demo-notes.md');
 });
 test('schedule exposes transfers and overlaps and time edits change order',async()=>{
-  const x=boot();await x.view('schedule');let html=x.el('#content').innerHTML;assert.ok(html.includes('会場移動'));assert.ok(html.includes('重複'));await x.click('edit-time','T001');x.submit('edit',{start:'09:40',end:'09:55'});html=x.el('#content').innerHTML;assert.ok(html.indexOf('data-talk="T004"')<html.indexOf('data-talk="T001"'));await x.click('flag','T001',{kind:'planned'});assert.ok(!x.el('#content').innerHTML.includes('data-talk="T001"'));
+  const x=boot();await x.click('flag','T001',{kind:'planned'});await x.click('flag','T004',{kind:'planned'});await x.view('schedule');let html=x.el('#content').innerHTML;assert.ok(html.includes('会場移動'));assert.ok(html.includes('重複'));await x.click('edit-time','T001');x.submit('edit',{start:'09:40',end:'09:55'});html=x.el('#content').innerHTML;assert.ok(html.indexOf('data-talk="T004"')<html.indexOf('data-talk="T001"'));await x.click('flag','T001',{kind:'planned'});assert.ok(!x.el('#content').innerHTML.includes('data-talk="T001"'));
 });
 test('now dialog obeys independent venue and bookmark filters',async()=>{
-  const x=boot();await x.click('now');assert.ok(x.el('#nowRows').innerHTML.includes('T001'));x.el('#nowBookmark').value='planned';x.el('#nowRoom').value='B';await x.click('now-refresh');assert.ok(x.el('#nowRows').innerHTML.includes('T004'));assert.ok(!x.el('#nowRows').innerHTML.includes('T001'));
+  const x=boot();await x.click('flag','T004',{kind:'planned'});await x.click('now');assert.ok(x.el('#nowRows').innerHTML.includes('T001'));x.el('#nowBookmark').value='planned';x.el('#nowRoom').value='B';await x.click('now-refresh');assert.ok(x.el('#nowRows').innerHTML.includes('T004'));assert.ok(!x.el('#nowRows').innerHTML.includes('T001'));
 });
 function sharedFolder(){const files=new Map();let deny=false;return {name:'Shared folder',files,async queryPermission(){return deny?'prompt':'granted'},async *entries(){for(const name of files.keys())yield [name,{kind:'file',async getFile(){const raw=files.get(name);return {size:raw.length,text:async()=>raw}}}]},async getFileHandle(name){return {async createWritable(){let content;return {async write(raw){content=raw},async close(){files.set(name,content)},async abort(){}}}}},deny(){deny=true}}}
 test('mock folder transport propagates addition and removal with separate writer files',async()=>{
@@ -49,4 +49,14 @@ test('mock folder transport propagates addition and removal with separate writer
 });
 test('folder imports are deferred while the user is typing and applied after blur',async()=>{
   const f=sharedFolder(),a=boot(f),b=boot(f);await a.click('connect');await b.click('connect');await b.click('flag','T002',{kind:'planned'});await b.click('cycle');a.document.activeElement={tagName:'TEXTAREA'};await a.click('cycle');assert.equal(a.state().registers['planned:T002'],undefined);a.document.activeElement=null;await a.click('cycle');assert.equal(a.state().registers['planned:T002'].value,true);
+});
+
+test('AI recommendation stays distinct from user stars and plans, including old-format defaults',async()=>{
+  const x=boot();assert.equal(x.state().registers['attention:T001'],undefined);assert.equal(x.state().registers['planned:T001'],undefined);assert.ok(x.el('#content').innerHTML.includes('AIおすすめ'));x.change('bookmark','recommended');assert.ok(x.el('#content').innerHTML.includes('data-talk="T001"'));assert.ok(!x.el('#content').innerHTML.includes('data-talk="T005"'));await x.click('flag','T001',{kind:'attention'});assert.equal(x.state().registers['attention:T001'].value,true);
+});
+test('regenerated AI baseline does not overwrite a saved user removal or edited note',async()=>{
+  const C=require('../web/core'),e=C.engine(C.newState('synthetic-demo'),'user',()=>1234);e.set('planned','T001',false);e.set('focus','T001','my focus');e.note({talkId:'T001',text:'my note'});const data=JSON.parse(JSON.stringify(fixture));data.talks[0].recommendation={attention:true,planned:true};const x=boot(null,{data,state:e.state});await x.click('open','T001');assert.equal(x.state().registers['planned:T001'].value,false);assert.ok(x.el('#content').innerHTML.includes('my focus'));assert.ok(x.el('#content').innerHTML.includes('my note'));
+});
+test('explicit schedule adoption preserves prior removals and requires confirmation',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.analysis={schedule:{items:[{kind:'talk',presentationId:'T001'},{kind:'talk',presentationId:'T004'}]}};const C=require('../web/core'),e=C.engine(C.newState('synthetic-demo'),'user');e.set('planned','T001',false);const x=boot(null,{data,state:e.state});x.confirm(false);await x.click('adopt-plan');assert.equal(x.state().registers['planned:T004'],undefined);x.confirm(true);await x.click('adopt-plan');assert.equal(x.state().registers['planned:T001'].value,false);assert.equal(x.state().registers['planned:T004'].value,true);
 });

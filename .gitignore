@@ -32,3 +32,5 @@ __pycache__/
 *.py[cod]
 node_modules/
 coverage/
+# Explicitly allow reviewed contracts, never actual state backups.
+!/schemas/*.schema.json

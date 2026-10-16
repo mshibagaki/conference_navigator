@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "interest phase artifact v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "dataClass",
+    "kind",
+    "conferenceId",
+    "conferenceDigest",
+    "confirmed",
+    "profile",
+    "goals",
+    "keywords",
+    "mustAttend",
+    "confirmationNote"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "dataClass": {
+      "enum": [
+        "synthetic",
+        "private"
+      ]
+    },
+    "kind": {
+      "const": "interest"
+    },
+    "conferenceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+    },
+    "conferenceDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "promptVersion": {
+      "type": "string"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "confirmed": {
+      "type": "boolean"
+    },
+    "confirmationNote": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile": {
+      "type": "string"
+    },
+    "goals": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mustAttend": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+      }
+    },
+    "allowPartialAttendance": {
+      "type": "boolean"
+    },
+    "fixedCommitments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "date",
+          "start",
+          "end",
+          "roomId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

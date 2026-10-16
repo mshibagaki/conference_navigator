@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "synthetic-demo",
+  "conferenceDigest": "3b48acf65e49c62531e985570107d788eb35d0ad3016e4e6ea5ca38072fe31e0",
+  "promptVersion": "1.0",
+  "generatedAt": "2099-05-01T00:00:00Z",
+  "kind": "recommendations",
+  "reviewed": true,
+  "reviewNote": "架空サンプルの確認済み設定。",
+  "items": [
+    {
+      "presentationId": "T001",
+      "recommended": true,
+      "score": 0.8,
+      "reasons": {
+        "direct": "架空の関心テーマに一致。",
+        "method": "比較設計を考える例。",
+        "career": ""
+      },
+      "focus": "比較の前提を確認する（架空）。",
+      "question": "架空の比較条件をどう選ぶ設定ですか？",
+      "tier": "A"
+    },
+    {
+      "presentationId": "T004",
+      "recommended": true,
+      "score": 0.7,
+      "reasons": {
+        "direct": "",
+        "method": "解析方法を比較する架空の題材。",
+        "career": ""
+      },
+      "tier": "B"
+    }
+  ],
+  "interestDigest": "334070147071e5cae826bba6efe13f51b02117f78443babbd5283557418bcb94"
+}

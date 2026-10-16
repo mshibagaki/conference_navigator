@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "synthetic-demo",
+  "conferenceDigest": "3b48acf65e49c62531e985570107d788eb35d0ad3016e4e6ea5ca38072fe31e0",
+  "promptVersion": "1.0",
+  "generatedAt": "2099-05-01T00:00:00Z",
+  "kind": "interest",
+  "confirmed": true,
+  "confirmationNote": "架空サンプルの確認済み設定。実ユーザーの同意を表しません。",
+  "profile": "比較方法と解析手順への関心（架空）。",
+  "goals": [
+    "架空サンプルで入力を試す"
+  ],
+  "keywords": [
+    "比較",
+    "解析"
+  ],
+  "mustAttend": [
+    "T001"
+  ],
+  "allowPartialAttendance": false
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "synthetic-demo",
+  "conferenceDigest": "3b48acf65e49c62531e985570107d788eb35d0ad3016e4e6ea5ca38072fe31e0",
+  "promptVersion": "1.0",
+  "generatedAt": "2099-05-01T00:00:00Z",
+  "kind": "schedule",
+  "confirmed": true,
+  "confirmationNote": "架空サンプルの確認済み設定。",
+  "items": [
+    {
+      "kind": "talk",
+      "presentationId": "T001"
+    },
+    {
+      "kind": "talk",
+      "presentationId": "T005"
+    },
+    {
+      "kind": "fixed",
+      "title": "架空の昼食休憩",
+      "date": "2099-06-01",
+      "start": "12:00",
+      "end": "12:30",
+      "roomId": "A"
+    }
+  ],
+  "travelTimes": [
+    {
+      "from": "A",
+      "to": "B",
+      "minutes": 5,
+      "basis": "架空の移動時間設定。実際の距離の推定ではありません。"
+    },
+    {
+      "from": "B",
+      "to": "A",
+      "minutes": 5,
+      "basis": "架空の移動時間設定。"
+    }
+  ],
+  "alternatives": [
+    {
+      "presentationId": "T004",
+      "reason": "架空予定の最初の演題と重複する別案。"
+    }
+  ],
+  "interestDigest": "334070147071e5cae826bba6efe13f51b02117f78443babbd5283557418bcb94",
+  "recommendationsDigest": "9368b71e8a4f4021cd44f671ce1400ea9118b7ac7b3e589d5970c9973ee233f7"
+}

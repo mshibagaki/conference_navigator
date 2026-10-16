@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "synthetic-demo",
+  "conferenceDigest": "3b48acf65e49c62531e985570107d788eb35d0ad3016e4e6ea5ca38072fe31e0",
+  "promptVersion": "1.0",
+  "generatedAt": "2099-05-01T00:00:00Z",
+  "kind": "topicMap",
+  "topics": [
+    {
+      "id": "topic-sample",
+      "label": "架空トピック：比較の考え方",
+      "summary": "架空演題を俯瞰する表示用データです。",
+      "presentationIds": [
+        "T001",
+        "T004"
+      ]
+    }
+  ]
+}

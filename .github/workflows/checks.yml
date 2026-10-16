@@ -17,3 +17,17 @@ jobs:
       - run: npm test
       - run: python3 -m conference_navigator validate --data examples/synthetic/conference.json
       # Only synthetic source is checked; no PDF inputs or generated private artifacts.
+      - name: Compose reviewed fictional phase artifacts
+        run: >-
+          python3 -m conference_navigator compose
+          --conference examples/synthetic/official.json
+          --topic-map examples/synthetic/topic_map.json
+          --interest examples/synthetic/user_interest.json
+          --recommendations examples/synthetic/recommendations.json
+          --schedule examples/synthetic/schedule.json
+          --output /tmp/conference-navigator-ci/bundle.json
+      - name: Build fictional offline bundle
+        run: >-
+          python3 -m conference_navigator build
+          --data /tmp/conference-navigator-ci/bundle.json
+          --output /tmp/conference-navigator-ci/app/index.html

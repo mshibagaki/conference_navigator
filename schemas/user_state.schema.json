@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Runtime user state envelope; core.js validates causal graph",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "conferenceId",
+    "registers",
+    "operations"
+  ],
+  "properties": {
+    "format": {
+      "const": "conference-navigator-state"
+    },
+    "version": {
+      "const": 1
+    },
+    "conferenceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+    },
+    "registers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "value",
+          "stamp"
+        ],
+        "properties": {
+          "value": {
+            "type": [
+              "string",
+              "boolean"
+            ]
+          },
+          "stamp": {
+            "type": "object",
+            "required": [
+              "at",
+              "counter",
+              "actor"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "counter": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "actor": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "operations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "id",
+          "noteId",
+          "parents",
+          "stamp",
+          "kind",
+          "text",
+          "tag",
+          "title",
+          "date",
+          "talkId",
+          "deleted"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "noteId": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stamp": {
+            "type": "object",
+            "required": [
+              "at",
+              "counter",
+              "actor"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "counter": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "actor": {
+                "type": "string"
+              }
+            }
+          },
+          "kind": {
+            "enum": [
+              "talk",
+              "free"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "talkId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
