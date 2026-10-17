@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "topicMap phase artifact v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "dataClass",
+    "kind",
+    "conferenceId",
+    "conferenceDigest",
+    "topics"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "dataClass": {
+      "enum": [
+        "synthetic",
+        "private"
+      ]
+    },
+    "kind": {
+      "const": "topicMap"
+    },
+    "conferenceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+    },
+    "conferenceDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "promptVersion": {
+      "type": "string"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "summary",
+          "presentationIds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "presentationIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

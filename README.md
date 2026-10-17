@@ -12,7 +12,7 @@ Codex等の作業環境に、このリポジトリと要旨集PDFを渡し、次
 
 推奨の操作は [CODEX_START_HERE.md](CODEX_START_HERE.md)、詳細な工程は [docs/WORKFLOW.md](docs/WORKFLOW.md) にあります。APIキーやサーバーは不要です。PDFの意味の読み取り・正規化・おすすめの作成は、リポジトリを参照するAIが行います。CLIだけで任意レイアウトのPDFを完全自動で解析する仕組みではありません。
 
-## ローカルでの最短実行
+## ローカルでの実行（5段階の確認後）
 
 Python 3.11以上、Node.js 20以上。PDFの抽出・画像化にはPopplerの `pdfinfo`、`pdftotext`、`pdftoppm` が必要です。アプリ自体には外部ライブラリ・通信・インストール作業はありません。
 
@@ -20,9 +20,9 @@ Python 3.11以上、Node.js 20以上。PDFの抽出・画像化にはPopplerの 
 # リポジトリのルートで実行。作業先は必ずリポジトリ外にします。
 python -m conference_navigator prepare --pdf /path/to/abstracts.pdf --workspace /path/to/private-conference
 
-# AIが作業先に normalized.json を作成した後
-python -m conference_navigator validate --data /path/to/private-conference/normalized.json
-python -m conference_navigator build --data /path/to/private-conference/normalized.json --pdf /path/to/private-conference/sources/abstracts.pdf --output /path/to/private-conference/app/index.html --render-assets
+# prompts/01〜04で各JSONを作り、関心・候補・予定をユーザーが確認した後
+python -m conference_navigator compose --conference /path/to/private-conference/conference.json --topic-map /path/to/private-conference/topic_map.json --interest /path/to/private-conference/user_interest.json --recommendations /path/to/private-conference/recommendations.json --schedule /path/to/private-conference/schedule.json --output /path/to/private-conference/bundle.json
+python -m conference_navigator build --data /path/to/private-conference/bundle.json --pdf /path/to/private-conference/sources/abstracts.pdf --output /path/to/private-conference/app/index.html --render-assets
 ```
 
 Windowsでは `/path/to/...` を実際のパスに置き換え、空白があれば引用符で囲みます。`python` が使えなければ `py -3` を使えます。ビルド時の保存先もリポジトリ内は拒否します。生成された `index.html` を開き、隣のPDFをそのまま残してください。
@@ -30,7 +30,8 @@ Windowsでは `/path/to/...` を実際のパスに置き換え、空白があれ
 ## サンプルを見る
 
 ```sh
-python -m conference_navigator build --data examples/synthetic/conference.json --output /tmp/conference-demo/index.html
+python -m conference_navigator compose --conference examples/synthetic/official.json --topic-map examples/synthetic/topic_map.json --interest examples/synthetic/user_interest.json --recommendations examples/synthetic/recommendations.json --schedule examples/synthetic/schedule.json --output /tmp/conference-demo/bundle.json
+python -m conference_navigator build --data /tmp/conference-demo/bundle.json --output /tmp/conference-demo/index.html
 ```
 
 サンプルは全件架空で、実在の学会・人物・研究結果を含みません。サンプルPDFは同梱していません。生成したHTMLでメモやフィルター等を試せます。
@@ -38,6 +39,7 @@ python -m conference_navigator build --data examples/synthetic/conference.json -
 ## アプリの機能
 
 - 全演題・全著者検索、開始／終了時刻、セッション／枠フィルター、要旨の折りたたみ、PDF該当ページへのリンク。
+- AIおすすめを独立表示・フィルター。AIの予定案は明示採用し、手動解除済みの予定は復活させない。
 - 「注目」「聴講予定」「聴講済み」「見送り」と優先度。聴講予定では会場移動と時間の重複を表示。
 - タグなし／タグ付きメモ、目的・手法・結果・議論・Q&A、編集時のタグ変更、削除確認、長文表示、自由メモ。
 - 注目ポイント・質問案・開始終了時刻の編集。編集後の時間順表示。
@@ -64,6 +66,8 @@ python scripts/privacy_check.py --staged --denylist /path/outside/repo/private-p
 ## 文書
 
 - [AI向け起点](CODEX_START_HERE.md) / [作業ルール](AGENTS.md)
+- [運用方針の精査・衝突点と採用判断](docs/PROTOCOL_REVIEW.md)
+- [標準プロンプト](prompts/01_parse_pdf.md) / [JSON契約](schemas/conference.schema.json)
 - [作成工程と完成条件](docs/WORKFLOW.md)
 - [データ形式](docs/DATA_FORMAT.md)
 - [初回開発で得た知見](docs/CASE_STUDY.md)
@@ -72,3 +76,9 @@ python scripts/privacy_check.py --staged --denylist /path/outside/repo/private-p
 - [検証方法・残る制約](docs/VALIDATION.md)
 
 この段階ではリポジトリの利用ライセンスを設定していません。外部へ再配布する場合はコードのライセンスと、学会資料の利用条件を別々に確認してください。
+
+## 自動化と対話の境界
+
+標準手順は、公式情報の抽出→全体の俯瞰→関心確認→推薦と候補確認→予定案と確定→HTMLです。Phase 1でHTMLを作りません。ユーザーの確認なしにAIが予定を確定しません。確認前に必要ならユーザーの明示したプレビューとして `compose --preview` を使います。HTMLへの内蔵は配布の都合で、公式・AIの作成元JSONは独立したまま残します。
+
+旧 `build --data normalized.json` は互換用で5段階の確認を保証しません。同期の単位は引き続き設定フィールドとメモ操作です。演題ごとの単一updated_atへの簡略化はしません。

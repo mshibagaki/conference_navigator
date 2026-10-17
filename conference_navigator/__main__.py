@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from .validate import validate
+from .pipeline import compose, validate_bundle, artifact_digest, conference_digest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -63,22 +64,26 @@ def prepare(args):
     (workspace / 'START_HERE.md').write_text('''# 個人作業フォルダ（公開・コミット禁止）
 
 リポジトリの CODEX_START_HERE.md と AGENTS.md に従ってください。
-まず extracted/page-*.txt から全体像を整理し、normalized.json を作ります。
+まず extracted/page-*.txt を確認し、公式情報だけのconference.jsonを作ります。
+次に俯瞰・関心確認・推薦確認・予定確定を順に行い、composeで束ねてからbuildします。
 PDFの印刷ページとPDFの物理ページを区別してください。
 未抽出・不確かな時刻や著者を推測で埋めないでください。
 関心分野が未指定の場合は仮の候補を明記し、聴講予定を勝手に確定しません。
-最後に validate → build → 出典・機能確認を行います。
+関心・候補・予定の確認を勝手に済ませず、最後にcompose → build → 出典・機能確認を行います。
 このフォルダ全体と生成HTML・メモJSONを公開リポジトリに入れないでください。
 ''', encoding='utf-8')
     print(f'Prepared {count} physical pages in the private workspace.')
     print(f'OCR/review candidates: {sum(p["needsOCR"] for p in page_index)}')
-    print('Next: read CODEX_START_HERE.md; create normalized.json with the AI workflow.')
+    print('Next: read CODEX_START_HERE.md; follow the phase prompts; create official facts and separate AI artifacts.')
 
 
 def build(args):
     data_path = Path(args.data).expanduser().resolve()
     data = json.loads(data_path.read_text(encoding='utf-8'))
     errors, warnings = validate(data, allow_unverified=args.allow_unverified)
+    validate_bundle(data)
+    if data.get('analysis', {}).get('preview'):
+        warnings.append('Preview: interests/recommendations/schedule are not all user-confirmed')
     if errors:
         raise ValueError('\n'.join(errors))
     if data['dataClass'] == 'private':
@@ -157,6 +162,36 @@ def main():
             raise ValueError(f'Validation failed: {len(errors)} errors')
         print('Validation passed.')
     p.set_defaults(run=validate_command)
+    p = sub.add_parser('fingerprint', help='Print canonical input digest without disclosing its contents')
+    p.add_argument('--data', required=True); p.add_argument('--official', action='store_true')
+    def fingerprint_command(a):
+        data = json.loads(Path(a.data).read_text(encoding='utf-8'))
+        print(conference_digest(data) if a.official else artifact_digest(data))
+    p.set_defaults(run=fingerprint_command)
+    p = sub.add_parser('compose', help='Combine official facts and separate phase artifacts; never touch user state')
+    p.add_argument('--conference', required=True); p.add_argument('--topic-map'); p.add_argument('--interest'); p.add_argument('--recommendations'); p.add_argument('--schedule'); p.add_argument('--output', required=True); p.add_argument('--preview', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true')
+    def compose_command(a):
+        official_path = Path(a.conference).expanduser().resolve()
+        official = json.loads(official_path.read_text(encoding='utf-8'))
+        inputs = {'topicMap': a.topic_map, 'interest': a.interest, 'recommendations': a.recommendations, 'schedule': a.schedule}
+        artifacts = {}
+        for kind, source in inputs.items():
+            if source:
+                source_path = Path(source).expanduser().resolve()
+                if official.get('dataClass') == 'private':
+                    private_path(source_path)
+                artifacts[kind] = json.loads(source_path.read_text(encoding='utf-8'))
+        if official.get('dataClass') == 'private':
+            private_path(official_path)
+        out = private_path(a.output)
+        if out in [official_path, *[Path(v).expanduser().resolve() for v in inputs.values() if v]]:
+            raise ValueError('Do not overwrite phase input files with the composed bundle')
+        if out.exists() and not a.force:
+            raise ValueError('Output exists; choose another filename or use --force')
+        bundle = compose(official, artifacts, preview=a.preview, allow_unverified=a.allow_unverified)
+        out.parent.mkdir(parents=True, exist_ok=True); dump(out, bundle)
+        print('Composed a delivery bundle. Official/AI inputs and user state were not modified.')
+    p.set_defaults(run=compose_command)
     p = sub.add_parser('build', help='Create self-contained HTML in an external private directory')
     p.add_argument('--data', required=True); p.add_argument('--output', required=True); p.add_argument('--pdf'); p.add_argument('--render-assets', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true'); p.set_defaults(run=build)
     try:

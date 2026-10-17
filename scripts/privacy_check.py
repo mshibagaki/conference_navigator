@@ -42,12 +42,15 @@ def scan(path, raw, deny=()):
     if p.suffix == '.json':
         try:
             data = json.loads(text)
-            if path == 'examples/synthetic/conference.json':
+            if path.startswith('examples/synthetic/') and path.endswith('.json'):
                 if data.get('dataClass') != 'synthetic':
                     issues.append('public fixture is not explicitly synthetic')
                 for t in data.get('talks', []):
                     if '架空' not in t.get('title', ''):
                         issues.append('fixture talk is not labelled fictional')
+            elif path.startswith('schemas/') and path.endswith('.schema.json'):
+                if not isinstance(data.get('$schema'), str):
+                    issues.append('schema file lacks a JSON Schema declaration')
             elif path != 'package.json':
                 issues.append('unapproved JSON (possible personal backup)')
         except (ValueError, AttributeError):

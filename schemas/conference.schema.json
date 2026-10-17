@@ -1,0 +1,379 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Official conference facts v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "dataClass",
+    "conference",
+    "rooms",
+    "sessions",
+    "talks",
+    "assets"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "dataClass": {
+      "enum": [
+        "synthetic",
+        "private"
+      ]
+    },
+    "conference": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "dates",
+        "timezone",
+        "pdfFilename",
+        "pdfPages"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "dates": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "pdfFilename": {
+          "type": "string",
+          "pattern": "^[^/\\\\:]+\\.pdf$"
+        },
+        "pdfPages": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "profile"
+            ]
+          },
+          {
+            "required": [
+              "goals"
+            ]
+          }
+        ]
+      }
+    },
+    "rooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mapId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          }
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "date",
+          "roomId",
+          "start",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "roomId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "const": ""
+              }
+            ]
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "pdfPage"
+            ],
+            "properties": {
+              "pdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "printedPage": {
+                "type": "string"
+              },
+              "programPdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "verified",
+                  "needs_review",
+                  "inferred"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "talks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "sessionId",
+          "title",
+          "date",
+          "roomId",
+          "start",
+          "end",
+          "authors",
+          "abstract",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "roomId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "const": ""
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "talk",
+              "lunch",
+              "break",
+              "cancelled"
+            ]
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "affiliation": {
+                  "type": "string"
+                },
+                "presenting": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "abstract": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "pdfPage",
+              "status"
+            ],
+            "properties": {
+              "pdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "printedPage": {
+                "type": "string"
+              },
+              "programPdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "verified",
+                  "needs_review",
+                  "inferred"
+                ]
+              }
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "focus"
+              ]
+            },
+            {
+              "required": [
+                "question"
+              ]
+            },
+            {
+              "required": [
+                "tier"
+              ]
+            },
+            {
+              "required": [
+                "recommendation"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+          },
+          "kind": {
+            "enum": [
+              "map",
+              "timetable"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "pdfPage"
+            ],
+            "properties": {
+              "pdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "printedPage": {
+                "type": "string"
+              },
+              "programPdfPage": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "verified",
+                  "needs_review",
+                  "inferred"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "not": {
+    "required": [
+      "analysis"
+    ]
+  }
+}
