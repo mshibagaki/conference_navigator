@@ -1,7 +1,7 @@
 /* Pure data operations shared by the offline app and tests. No external services. */
 (function (root) {
   'use strict';
-  const FIELDS = new Set(['attention','planned','done','missed','start','end','focus','question','tier','prompt','defaultPrompt','goal']);
+  const FIELDS = new Set(['attention','planned','done','missed','preparation','start','end','focus','question','tier','prompt','defaultPrompt','goal']);
   const BOOL = new Set(['attention','planned','done','missed']);
   const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   const clone = x => JSON.parse(JSON.stringify(x));
@@ -20,6 +20,7 @@
       if (!safeKey(k)||i<1||!FIELDS.has(f)||!stampOK(r?.stamp)||!Object.hasOwn(r,'value')) throw Error('設定の履歴が不正です');
       if (BOOL.has(f) ? typeof r.value!=='boolean' : typeof r.value!=='string') throw Error('設定値が不正です');
       if (['start','end'].includes(f)&&r.value!==''&&minute(r.value)===null) throw Error('時刻が不正です');
+      if (f==='preparation'&&!['unread','overview','deep'].includes(r.value)) throw Error('予習状態が不正です');
     }
     for (const [k,o] of Object.entries(s.operations)) {
       if (!safeKey(k)||o?.id!==k||!safeKey(o.noteId)||!stampOK(o.stamp)||!['talk','free'].includes(o.kind)||!Array.isArray(o.parents)||o.parents.some(p=>!safeKey(p)||p===k)||typeof o.deleted!=='boolean') throw Error('メモの履歴が不正です');
@@ -38,7 +39,7 @@
     for(const o of Object.values(state.operations))observe(o.stamp);
     function tick(){const at=Math.max(now(),clock.at);clock={at,counter:at===clock.at?clock.counter+1:0};return {...clock,actor}}
     function get(field,id,fallback=''){return state.registers[field+':'+id]?.value??fallback}
-    function set(field,id,value){if(!FIELDS.has(field)||!safeKey(field+':'+id))throw Error('未知の設定');const key=field+':'+id;state.registers[key]={value,stamp:tick()};return value}
+    function set(field,id,value){if(!FIELDS.has(field)||!safeKey(field+':'+id))throw Error('未知の設定');if(field==='preparation'&&!['unread','overview','deep'].includes(value))throw Error('予習状態が不正です');const key=field+':'+id;state.registers[key]={value,stamp:tick()};return value}
     function note(note,parents=[]){const op={id:uid(),noteId:note.noteId||uid(),kind:note.kind||'talk',talkId:note.talkId||'',date:note.date||'',title:note.title||'',text:note.text||'',tag:note.tag||'',deleted:!!note.deleted,parents:[...parents],stamp:tick()};state.operations[op.id]=op;return op}
     function merge(payload){
       const incoming=validateState(payload?.state||payload,state.conferenceId),candidate=clone(state);let changed=0;
@@ -73,16 +74,17 @@
   function markdown(data,e,scope='all'){
     let out='# '+data.conference.name+' 聴講メモ\n';
     const rows=data.talks.filter(t=>scope==='all'||t.date===scope).sort((a,b)=>a.date.localeCompare(b.date)||(minute(e.get('start',a.id,a.start))??1440)-(minute(e.get('start',b.id,b.start))??1440));
-    for(const t of rows){const notes=liveNotes(e.state,{kind:'talk',talkId:t.id}),missed=e.get('missed',t.id,false);if(!notes.length&&!missed)continue;
+    for(const t of rows){const notes=liveNotes(e.state,{kind:'talk',talkId:t.id}),missed=e.get('missed',t.id,false),prep=e.get('preparation',t.id,'unread');if(!notes.length&&!missed&&prep==='unread')continue;
       out+='\n## '+t.id+' '+t.title+'\n'+t.date+' '+e.get('start',t.id,t.start)+'–'+e.get('end',t.id,t.end||'未確認')+' / '+t.roomId+'\n';
       out+='著者：'+t.authors.map(a=>(a.presenting?'○':'')+a.name+(a.affiliation?'（'+a.affiliation+'）':'')).join('、')+'\n';
       if(t.source?.pdfPage)out+='要旨PDF p.'+t.source.pdfPage+(t.source.printedPage?' / 冊子 '+t.source.printedPage:'')+'\n';
       if(missed)out+='\n**聴講を見送り**\n';
+      if(prep!=='unread')out+='\n予習：'+({overview:'概要確認',deep:'深掘り済み'})[prep]+'\n';
       const q=e.get('question',t.id,t.question||'');if(q)out+='\n質問案：'+q+'\n';
       for(const n of notes)out+='\n'+(n.conflict?'**競合版** ':'')+(n.tag?'**'+n.tag+'**\n':'')+n.text+'\n';
     }
     const free=liveNotes(e.state,{kind:'free'}).filter(n=>scope==='all'||n.date===scope);if(free.length)out+='\n## 自由メモ\n';
-    for(const n of free)out+='\n### '+(n.title||'無題')+'\n'+n.date+'\n\n'+n.text+'\n';
+    for(const n of free)out+='\n### '+(n.title||'無題')+'\n'+(n.date||'日付なし')+'\n\n'+n.text+'\n';
     return out;
   }
   const api={uid,clone,minute,newState,validateState,engine,liveNotes,span,overlaps,interpolate,escape,markdown,compare};

@@ -19,7 +19,7 @@
 
 ```sh
 python -m conference_navigator compose --conference PRIVATE_DIR/conference.json --topic-map PRIVATE_DIR/topic_map.json --interest PRIVATE_DIR/user_interest.json --recommendations PRIVATE_DIR/recommendations.json --schedule PRIVATE_DIR/schedule.json --output PRIVATE_DIR/bundle.json
-python -m conference_navigator build --data PRIVATE_DIR/bundle.json --pdf PRIVATE_DIR/sources/abstracts.pdf --output PRIVATE_DIR/app/index.html --render-assets
+python -m conference_navigator build --data PRIVATE_DIR/bundle.json --pdf PRIVATE_DIR/sources/abstracts.pdf --output PRIVATE_DIR/app/index.html --render-assets --versioned-copy
 ```
 
 7. 原本の先頭・途中・末尾の演題、枠境界、ランチョン、複数日・会場図を照合。共通コードは `npm test`、生成HTMLはメモ・分類・コピー・PDF・JSONを検証する。

@@ -22,10 +22,10 @@ python -m conference_navigator prepare --pdf /path/to/abstracts.pdf --workspace 
 
 # prompts/01〜04で各JSONを作り、関心・候補・予定をユーザーが確認した後
 python -m conference_navigator compose --conference /path/to/private-conference/conference.json --topic-map /path/to/private-conference/topic_map.json --interest /path/to/private-conference/user_interest.json --recommendations /path/to/private-conference/recommendations.json --schedule /path/to/private-conference/schedule.json --output /path/to/private-conference/bundle.json
-python -m conference_navigator build --data /path/to/private-conference/bundle.json --pdf /path/to/private-conference/sources/abstracts.pdf --output /path/to/private-conference/app/index.html --render-assets
+python -m conference_navigator build --data /path/to/private-conference/bundle.json --pdf /path/to/private-conference/sources/abstracts.pdf --output /path/to/private-conference/app/index.html --render-assets --versioned-copy
 ```
 
-Windowsでは `/path/to/...` を実際のパスに置き換え、空白があれば引用符で囲みます。`python` が使えなければ `py -3` を使えます。ビルド時の保存先もリポジトリ内は拒否します。生成された `index.html` を開き、隣のPDFをそのまま残してください。
+Windowsでは `/path/to/...` を実際のパスに置き換え、空白があれば引用符で囲みます。`python` が使えなければ `py -3` を使えます。ビルド時の保存先もリポジトリ内は拒否します。生成された `index.html` を開き、隣のPDFをそのまま残してください。`--versioned-copy` は同じ内容の `index-YYYYMMDD-HHMM.html` も出力します。スマホのファイル受け渡しアプリが古いコピーを開き続ける場合に、日時の新しいファイルを開けば最新版になります（古い別名ファイルは自動削除しません）。画面の見出し下に生成時刻が表示されます。
 
 ## サンプルを見る
 
@@ -38,14 +38,19 @@ python -m conference_navigator build --data /tmp/conference-demo/bundle.json --o
 
 ## アプリの機能
 
-- 全演題・全著者検索、開始／終了時刻、セッション／枠フィルター、要旨の折りたたみ、PDF該当ページへのリンク。
+- 起動時はダッシュボード：参加目的の記入欄、目標の進捗、予習・聴講予定・聴講済み・注目・メモの集計（本人の状態のみ）、次の聴講予定、メモ内の【要フォロー】【疑問】【Q&A】の一覧、この端末の最終JSON書き出し時刻。
+- 全演題・全著者検索、開始／終了時刻、セッション／枠フィルター、要旨の折りたたみ（一覧・予習カードからも開ける）、PDF該当ページへのリンク。
+- 日付は各日または「全日程」。口頭／ポスターの種別、並び順（時間順・演題番号の自然順・優先度順）。再読み込みで直前の画面・絞り込み・開いていた演題に戻る。
 - AIおすすめを独立表示・フィルター。AIの予定案は明示採用し、手動解除済みの予定は復活させない。
-- 「注目」「聴講予定」「聴講済み」「見送り」と優先度。聴講予定では会場移動と時間の重複を表示。
-- タグなし／タグ付きメモ、目的・手法・結果・議論・Q&A、編集時のタグ変更、削除確認、長文表示、自由メモ。
+- 「注目」「聴講予定」「聴講済み」「見送り」と優先度。聴講予定では会場移動と時間の重複を表示（同じポスター枠のポスター同士は重複扱いしない）。`schedule.flexibleBlocks` のAIポスター優先順位案から聴講予定へ追加できる。
+- 1つのメモ内を【目的】【結果・議論】などの見出しでタグ分け（`#目的` などの略記は保存時に変換、空の見出しは省略）。タグ挿入ボタン、編集できるテンプレートとタグ一覧（設定タブ）、Ctrl/⌘+Enterで保存、削除確認、長文表示、日付なしも選べる自由メモ。
+- 交流の準備：AIの交流候補に加え、本人が候補を追加・編集・削除（AI候補は上書き表示・非表示にでき、元に戻せる）。
 - 注目ポイント・質問案・開始終了時刻の編集。編集後の時間順表示。
 - 現在時刻・現在の発表一覧、会場と分類の絞り込み、同じセッションの一覧、会場図・日程表。
 - AI文面の編集、ユーザー定義デフォルト、3分予習・発表後整理のコピー、ラフメモの差し込み。
-- 常設バーからMarkdown出力。JSONによる受け渡し、PCの任意フォルダへの保存・読み込み。
+- 常設バーからMarkdown出力。JSONによる受け渡し、PCの任意フォルダへの保存・読み込み。書き出しファイル名に端末の現地時刻。
+- 原本照合が未完了の演題は各カードに小さな「原本未照合」の印（時刻照合済みなら併記、照合メモはツールチップ）。
+- コピーは安全なコンテキストでは Clipboard API、使えない環境（スマホの受け渡しコピー等）では選択コピー、それも失敗したら手動コピー用の欄を表示。
 - 同期時のラベル解除履歴、別学会のJSONの誤取り込み防止、同時編集メモの保持。
 
 PCのフォルダ連携は対応するChrome／Edgeで権限の許可が必要です。iPhone／iPadはOneDriveを「ファイル」アプリで有効にしてJSONを手動で受け渡します。OneDriveのログインだけでHTMLに自動保存権限は付与されません。ローカルHTMLの表示・ファイル共有・PDFページ移動はOS／ブラウザ依存です。

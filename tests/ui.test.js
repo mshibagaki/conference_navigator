@@ -6,7 +6,7 @@ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const fixture=require('../examples/synthetic/conference.json');
 const root=path.resolve(__dirname,'..');
 function boot(folder=null,options={}){
-  const elements=new Map(),handlers={},storage=options.state?{'cn.state.synthetic-demo':JSON.stringify(options.state)}:{},copied=[],downloads=[];let confirmed=true;
+  const elements=new Map(),handlers={},storage=Object.assign(options.state?{'cn.state.synthetic-demo':JSON.stringify(options.state)}:{},options.storage||{}),copied=[],downloads=[];let confirmed=true;
   function element(key=''){
     return {id:key.replace(/^#/,''),innerHTML:'',value:key==='#nowBookmark'?'all':'',textContent:key==='#conference-data'?JSON.stringify(options.data||fixture):'',style:{setProperty(){}},dataset:{},hidden:false,open:false,tagName:'DIV',scrollHeight:180,
       setAttribute(){},closest(){return null},getBoundingClientRect(){return {height:70}},showModal(){this.open=true},close(){this.open=false},scrollIntoView(){},focus(){},select(){},remove(){},append(){},click(){if(this.download)downloads.push(this.download)},querySelector(s){return el(s)},querySelectorAll(){return []},addEventListener(type,fn){(handlers[key+'|'+type]??=[]).push(fn)}};
@@ -31,11 +31,11 @@ test('opening a talk lazily reveals full authors, abstract and tagless input',as
 test('session dialog opens exact main session filter, and clearing it restores the day',async()=>{
   const x=boot();await x.click('session','T001');assert.ok(x.el('#dialogBody').innerHTML.includes('data-id="S-A"'));await x.click('scope','S-A');let html=x.el('#content').innerHTML;assert.ok(html.includes('T001'));assert.ok(!html.includes('data-talk="T004"'));assert.ok(x.el('#filterSummary').textContent.includes('この枠'));await x.click('clear-session');assert.ok(x.el('#content').innerHTML.includes('data-talk="T004"'));
 });
-test('tagless notes edit with a new tag, expand in full and require deletion confirmation',async()=>{
-  const x=boot();await x.click('open','T001');x.submit('new-note',{text:'long\nfirst\nsecond\nthird\nfourth',tag:''},'T001');let ops=Object.values(x.state().operations);await x.click('edit-note',ops[0].id);x.submit('edit',{text:'edited\ncontent',tag:'Q&A'});assert.ok(x.el('#content').innerHTML.includes('Q&amp;A'));assert.ok(x.el('#content').innerHTML.includes('edited\ncontent'));const current=Object.values(x.state().operations).find(o=>o.text==='edited\ncontent');x.confirm(false);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,2);x.confirm(true);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,3);assert.ok(!x.el('#content').innerHTML.includes('edited\ncontent'));
+test('tagless notes edit with a new heading tag, expand in full and require deletion confirmation',async()=>{
+  const x=boot();await x.click('open','T001');x.submit('new-note',{text:'long\nfirst\nsecond\nthird\nfourth'},'T001');let ops=Object.values(x.state().operations);await x.click('edit-note',ops[0].id);x.submit('edit',{text:'#Q edited\ncontent'});assert.ok(x.el('#content').innerHTML.includes('Q&amp;A'));assert.ok(x.el('#content').innerHTML.includes('edited\ncontent'));const current=Object.values(x.state().operations).find(o=>o.text==='【Q&A】\nedited\ncontent');assert.equal(current.tag,'');x.confirm(false);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,2);x.confirm(true);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,3);assert.ok(!x.el('#content').innerHTML.includes('edited\ncontent'));
 });
 test('AI editor, defaults and talk-specific copies share the same template and rough notes',async()=>{
-  const x=boot();x.submit('new-note',{text:'saved rough memo',tag:''},'T001');await x.view('ai');x.inputPrompt('prep','{{演題番号}} / {{ラフメモ}}');await x.click('prompt-default','prep');x.inputPrompt('prep','temporary');await x.click('prompt-reset','prep');await x.click('prep','T001');assert.equal(x.copied.at(-1),'T001 / saved rough memo');await x.click('post','T001');assert.ok(x.copied.at(-1).includes('saved rough memo'));await x.click('markdown');assert.equal(x.downloads.at(-1),'synthetic-demo-notes.md');
+  const x=boot();x.submit('new-note',{text:'saved rough memo',tag:''},'T001');await x.view('ai');x.inputPrompt('prep','{{演題番号}} / {{ラフメモ}}');await x.click('prompt-default','prep');x.inputPrompt('prep','temporary');await x.click('prompt-reset','prep');await x.click('prep','T001');assert.equal(x.copied.at(-1),'T001 / saved rough memo');await x.click('post','T001');assert.ok(x.copied.at(-1).includes('saved rough memo'));await x.click('markdown');assert.match(x.downloads.at(-1),/^synthetic-demo-notes-\d{8}-\d{6}\.md$/);
 });
 test('schedule exposes transfers and overlaps and time edits change order',async()=>{
   const x=boot();await x.click('flag','T001',{kind:'planned'});await x.click('flag','T004',{kind:'planned'});await x.view('schedule');let html=x.el('#content').innerHTML;assert.ok(html.includes('会場移動'));assert.ok(html.includes('重複'));await x.click('edit-time','T001');x.submit('edit',{start:'09:40',end:'09:55'});html=x.el('#content').innerHTML;assert.ok(html.indexOf('data-talk="T004"')<html.indexOf('data-talk="T001"'));await x.click('flag','T001',{kind:'planned'});assert.ok(!x.el('#content').innerHTML.includes('data-talk="T001"'));
@@ -52,11 +52,207 @@ test('folder imports are deferred while the user is typing and applied after blu
 });
 
 test('AI recommendation stays distinct from user stars and plans, including old-format defaults',async()=>{
-  const x=boot();assert.equal(x.state().registers['attention:T001'],undefined);assert.equal(x.state().registers['planned:T001'],undefined);assert.ok(x.el('#content').innerHTML.includes('AIおすすめ'));x.change('bookmark','recommended');assert.ok(x.el('#content').innerHTML.includes('data-talk="T001"'));assert.ok(!x.el('#content').innerHTML.includes('data-talk="T005"'));await x.click('flag','T001',{kind:'attention'});assert.equal(x.state().registers['attention:T001'].value,true);
+  const x=boot();await x.view('talks');assert.equal(x.state().registers['attention:T001'],undefined);assert.equal(x.state().registers['planned:T001'],undefined);assert.ok(x.el('#content').innerHTML.includes('AIおすすめ'));x.change('bookmark','recommended');assert.ok(x.el('#content').innerHTML.includes('data-talk="T001"'));assert.ok(!x.el('#content').innerHTML.includes('data-talk="T005"'));await x.click('flag','T001',{kind:'attention'});assert.equal(x.state().registers['attention:T001'].value,true);
 });
 test('regenerated AI baseline does not overwrite a saved user removal or edited note',async()=>{
   const C=require('../web/core'),e=C.engine(C.newState('synthetic-demo'),'user',()=>1234);e.set('planned','T001',false);e.set('focus','T001','my focus');e.note({talkId:'T001',text:'my note'});const data=JSON.parse(JSON.stringify(fixture));data.talks[0].recommendation={attention:true,planned:true};const x=boot(null,{data,state:e.state});await x.click('open','T001');assert.equal(x.state().registers['planned:T001'].value,false);assert.ok(x.el('#content').innerHTML.includes('my focus'));assert.ok(x.el('#content').innerHTML.includes('my note'));
 });
 test('explicit schedule adoption preserves prior removals and requires confirmation',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));data.analysis={schedule:{items:[{kind:'talk',presentationId:'T001'},{kind:'talk',presentationId:'T004'}]}};const C=require('../web/core'),e=C.engine(C.newState('synthetic-demo'),'user');e.set('planned','T001',false);const x=boot(null,{data,state:e.state});x.confirm(false);await x.click('adopt-plan');assert.equal(x.state().registers['planned:T004'],undefined);x.confirm(true);await x.click('adopt-plan');assert.equal(x.state().registers['planned:T001'].value,false);assert.equal(x.state().registers['planned:T004'].value,true);
+});
+test('preparation filters keep posters separate and progress independent of attendance',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  data.talks[0].presentationType='oral';data.talks[1].presentationType='poster';
+  data.analysis={recommendations:{preparationCards:[
+    {presentationId:data.talks[0].id,summary:'Synthetic oral summary',listenFor:'Observe',deepDive:true},
+    {presentationId:data.talks[1].id,summary:'Synthetic poster summary',listenFor:'Ask'}
+  ]}};
+  const x=boot(null,{data});await x.view('prepare');assert.ok(x.el('#content').innerHTML.includes('Synthetic oral summary'));assert.ok(!x.el('#content').innerHTML.includes('Synthetic poster summary'));
+  await x.click('prep-scope','poster');assert.ok(x.el('#content').innerHTML.includes('Synthetic poster summary'));
+  const target=x.el('#prepTest');target.dataset.preparation=data.talks[1].id;x.change('prepTest','overview');
+  assert.equal(x.state().registers['preparation:'+data.talks[1].id].value,'overview');
+  assert.equal(x.state().registers['planned:'+data.talks[1].id],undefined);
+  await x.click('prep-unread');assert.ok(!x.el('#content').innerHTML.includes('Synthetic poster summary'));
+  await x.click('prep-scope','deep');assert.ok(x.el('#content').innerHTML.includes('Synthetic oral summary'));
+});
+test('networking escapes text and starts a draft without fabricating a saved conversation',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  data.analysis={recommendations:{networking:{people:[{id:'synthetic-person',name:'Synthetic <Person>',affiliation:'Example institution',presentationIds:['T001'],reason:'Example',topic:'Topic',question:'Question',opener:'Hello',attendanceStatus:'unknown'}]}}};
+  const x=boot(null,{data});await x.view('networking');
+  assert.ok(x.el('#content').innerHTML.includes('Synthetic &lt;Person&gt;'));assert.ok(x.el('#content').innerHTML.includes('懇親会出席：未確認'));
+  await x.click('contact-note','synthetic-person');assert.ok(x.el('#content').innerHTML.includes('Synthetic &lt;Person&gt;さんとの会話'));assert.equal(Object.keys(x.state().operations).length,0);
+});
+test('all-dates filter spans every day; free memos default to no date',async()=>{
+  const x=boot();await x.view('talks');assert.ok(!x.el('#content').innerHTML.includes('data-talk="T006"'));
+  x.change('date','all');let html=x.el('#content').innerHTML;
+  assert.ok(html.includes('data-talk="T001"')&&html.includes('data-talk="T006"'));assert.ok(html.includes('day-heading'));
+  assert.ok(x.el('#date').innerHTML.includes('value="all" selected'));assert.ok(x.el('#session').innerHTML.includes('S-C'));
+  await x.click('flag','T003',{kind:'planned'});await x.click('flag','T006',{kind:'planned'});await x.view('schedule');html=x.el('#content').innerHTML;
+  assert.ok(html.includes('data-talk="T003"')&&html.includes('data-talk="T006"'));assert.ok(!html.includes('会場移動'));
+  await x.view('free');assert.ok(x.el('#content').innerHTML.includes('<option value="">選択なし</option>'));assert.ok(!x.el('#content').innerHTML.includes('<option selected>'));
+  x.submit('free',{title:'Synthetic',date:'2099-06-02',tag:'',text:'Synthetic memo'});
+  assert.equal(Object.values(x.state().operations)[0].date,'2099-06-02');
+  x.submit('free',{title:'Undated',date:'',text:'No date memo'});const undated=Object.values(x.state().operations).find(o=>o.title==='Undated');
+  assert.equal(undated.date,'');assert.ok(x.el('#content').innerHTML.includes('日付なし'));
+});
+test('poster ranking is an AI proposal; posters in one session do not clash and type filter narrows the plan',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  for(const t of data.talks){t.presentationType=t.sessionId==='S-A'?'poster':'oral';if(t.presentationType==='poster'){t.start='09:00';t.end='10:00'}}
+  data.analysis={schedule:{items:[],flexibleBlocks:[{date:'2099-06-01',start:'09:00',end:'10:00',sessionId:'S-A',title:'Synthetic poster time',note:'Visit freely',priorityIds:['T002'],additionalIds:['T001']}]},recommendations:{preparationCards:[{presentationId:'T002',summary:'Synthetic poster card',listenFor:'Ask',priorityLabel:'Look first'}]}};
+  const x=boot(null,{data});await x.view('schedule');let html=x.el('#content').innerHTML;
+  assert.ok(html.includes('AIの優先順位案'));assert.ok(html.indexOf('T002')<html.indexOf('T001'));assert.ok(html.includes('Look first'));
+  assert.equal(x.state().registers['planned:T002'],undefined);assert.ok(!html.includes('data-talk="T002"'));
+  await x.click('flag','T002',{kind:'planned'});await x.click('flag','T001',{kind:'planned'});html=x.el('#content').innerHTML;
+  assert.equal(x.state().registers['planned:T002'].value,true);assert.ok(html.includes('data-talk="T002"'));assert.ok(!html.includes('重複'));
+  await x.click('flag','T004',{kind:'planned'});assert.ok(x.el('#content').innerHTML.includes('重複：T004'));
+  x.change('ptype','poster');html=x.el('#content').innerHTML;assert.ok(html.includes('data-talk="T001"')&&!html.includes('data-talk="T004"'));
+  x.change('ptype','oral');html=x.el('#content').innerHTML;assert.ok(!html.includes('AIの優先順位案')&&html.includes('data-talk="T004"'));
+});
+test('sort toggle orders by natural presentation ID across days and back to time',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  for(const t of data.talks){if(t.id==='T006')t.id='T9';if(t.id==='L001')t.id='T10'}
+  const x=boot(null,{data});await x.view('talks');x.change('date','all');let html=x.el('#content').innerHTML;
+  const pos=h=>['T001','T002','T004','T9','T10'].map(id=>h.indexOf('data-talk="'+id+'"'));
+  let [t1,t2,t4,t9,t10]=pos(html);assert.ok(t1<t4&&t4<t2&&t10<t9);assert.ok(html.includes('day-heading'));
+  x.change('sort','id');html=x.el('#content').innerHTML;[t1,t2,t4,t9,t10]=pos(html);
+  assert.ok(t1<t2&&t2<t4&&t4<t9&&t9<t10);assert.ok(!html.includes('day-heading'));assert.equal(x.el('#sort').value,'id');
+  await x.click('flag','T001',{kind:'planned'});await x.click('flag','T004',{kind:'planned'});await x.view('schedule');assert.ok(!x.el('#content').innerHTML.includes('会場移動'));
+  x.change('sort','time');assert.ok(x.el('#content').innerHTML.includes('会場移動'));
+});
+test('one note holds tagged sections: shorthand is normalized and empty template headings are dropped',async()=>{
+  const x=boot();await x.click('open','T001');
+  x.submit('new-note',{tag:'',text:'Synthetic lead\n#目的 Background\n#Q Why?\n【手法】\n【疑問】 How\n#unknown stays'},'T001');
+  const n=Object.values(x.state().operations)[0];
+  assert.equal(n.text,'Synthetic lead\n\n【目的】\nBackground\n\n【Q&A】\nWhy?\n\n【疑問】\nHow\n#unknown stays');
+  const html=x.el('#content').innerHTML;assert.ok(html.includes('note-section'));assert.ok(html.includes('<span class="badge">Q&amp;A</span>'));assert.ok(!html.includes('<span class="badge">手法</span>'));
+  x.submit('new-note',{tag:'',text:'plain text only'},'T001');assert.ok(Object.values(x.state().operations).some(o=>o.text==='plain text only'));
+});
+test('Ctrl/Cmd+Enter saves the note form, but not while an IME is composing',async()=>{
+  const x=boot();await x.click('open','T001');
+  const form={dataset:{form:'new-note',id:'T001'},fields:{tag:'',text:'Synthetic quick note'}};
+  const key=(extra)=>{let prevented=false;for(const fn of x.handlers.keydown||[])fn({key:'Enter',target:{closest:()=>form},preventDefault(){prevented=true},...extra});return prevented};
+  assert.equal(key({ctrlKey:true,isComposing:true}),false);assert.equal(Object.keys(x.state().operations).length,0);
+  assert.equal(key({metaKey:true}),true);assert.equal(Object.values(x.state().operations)[0].text,'Synthetic quick note');
+  assert.equal(key({}),false);assert.equal(Object.keys(x.state().operations).length,1);
+});
+test('tag buttons and editable template insert headings at the cursor',async()=>{
+  const x=boot();await x.click('open','T001');
+  const ta={value:'abc',selectionStart:3,selectionEnd:3,style:{},scrollHeight:100,tagName:'TEXTAREA',closest:()=>null,setSelectionRange(a){this.cursor=a},focus(){}};
+  const form={dataset:{form:'new-note',id:'T001'},fields:{},querySelector:()=>ta};
+  const press=(action,data={})=>{const b={dataset:{action,id:'',...data},closest:()=>form};return Promise.all((x.handlers.click||[]).map(fn=>fn({target:{closest:s=>s==='[data-action]'?b:null},preventDefault(){}})))};
+  await press('insert-tag',{tag:'目的'});assert.equal(ta.value,'abc\n【目的】');
+  ta.value='';ta.selectionStart=ta.selectionEnd=0;await press('insert-template');assert.ok(ta.value.startsWith('【目的】\n'));assert.equal(ta.cursor,'【目的】\n'.length);
+  await x.view('ai');assert.ok(!x.el('#content').innerHTML.includes('data-note-template'));await x.view('settings');assert.ok(x.el('#content').innerHTML.includes('data-note-template'));
+  for(const fn of x.handlers.input||[])fn({target:{dataset:{noteTemplate:'1'},tagName:'TEXTAREA',style:{},scrollHeight:100,value:'【Synthetic】\n',closest:()=>null}});
+  assert.equal(x.state().registers['prompt:noteTemplate'].value,'【Synthetic】\n');
+  await x.view('talks');await x.click('open','T001');ta.value='';ta.selectionStart=ta.selectionEnd=0;await press('insert-template');assert.equal(ta.value,'【Synthetic】\n');
+});
+test('abstract pulldown appears on list cards and preparation cards; summary names the order',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.talks[0].abstract='Synthetic     abstract   text';data.talks[0].presentationType='oral';
+  data.analysis={recommendations:{preparationCards:[{presentationId:data.talks[0].id,summary:'Synthetic card',listenFor:'Look'}]}};
+  const x=boot(null,{data});await x.view('prepare');assert.ok(x.el('#content').innerHTML.includes('abstract-box'));assert.ok(x.el('#content').innerHTML.includes('Synthetic abstract text'));
+  await x.view('talks');assert.ok(x.el('#content').innerHTML.includes('<summary>要旨本文</summary>'));assert.ok(x.el('#filterSummary').textContent.endsWith('時間順'));
+  x.change('sort','id');assert.ok(x.el('#filterSummary').textContent.endsWith('演題番号順'));
+});
+test('priority sort puts S/A first, follows user tier edits, and keeps time order within a tier',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.analysis={recommendations:{items:[{presentationId:'T003',recommended:true,tier:'S'},{presentationId:'T005',recommended:true,tier:'A'}]}};
+  const x=boot(null,{data});await x.view('talks');x.change('sort','priority');let h=x.el('#content').innerHTML;
+  const pos=id=>h.indexOf('data-talk="'+id+'"');assert.ok(pos('T004')<pos('T003')&&pos('T003')<pos('T001')&&pos('T001')<pos('T005')&&pos('T005')<pos('T002'));
+  assert.ok(x.el('#filterSummary').textContent.includes('優先度順'));assert.ok(!h.includes('day-heading'));
+  const sel=x.el('#tierTest');sel.dataset.tier='T002';x.change('tierTest','S');h=x.el('#content').innerHTML;assert.ok(pos('T004')<pos('T002')&&pos('T002')<pos('T003'));
+});
+test('tag select is gone; custom tags can be added, edited and used as shorthand; old whole-note tags move into a heading',async()=>{
+  const x=boot();await x.click('open','T001');let h=x.el('#content').innerHTML;assert.ok(!h.includes('name="tag"'));assert.ok(h.includes('＋タグ'));
+  const ta={value:'',selectionStart:0,selectionEnd:0,style:{},scrollHeight:100,tagName:'TEXTAREA',closest:()=>null,setSelectionRange(){},focus(){}};
+  const form={dataset:{form:'new-note',id:'T001'},fields:{},querySelector:()=>ta};
+  const press=(action,data={})=>Promise.all((x.handlers.click||[]).map(fn=>fn({target:{closest:s=>s==='[data-action]'?{dataset:{action,id:'',...data},closest:()=>form}:null},preventDefault(){}})));
+  x.context.window.prompt=()=>'【SynTag】';await press('add-tag');assert.equal(ta.value,'【SynTag】');
+  assert.ok(x.state().registers['prompt:noteTags'].value.split('\n').includes('SynTag'));
+  x.submit('new-note',{text:'#SynTag body'},'T001');assert.ok(Object.values(x.state().operations).some(o=>o.text==='【SynTag】\nbody'));
+  await x.view('settings');assert.ok(x.el('#content').innerHTML.includes('data-note-tags'));
+  for(const fn of x.handlers.input||[])fn({target:{dataset:{noteTags:'1'},tagName:'TEXTAREA',style:{},scrollHeight:100,value:'Only\nOnly\nSecond',closest:()=>null}});
+  await x.view('talks');h=x.el('#content').innerHTML;assert.ok(h.includes('data-tag="Only"')&&h.includes('data-tag="Second"')&&!h.includes('data-tag="目的"'));
+  await press('tags-reset');await x.view('talks');assert.ok(x.el('#content').innerHTML.includes('data-tag="目的"'));
+  const y=boot();y.submit('free',{title:'t',date:'2099-06-01',text:'legacy'});const legacy=y.state(),op=Object.values(legacy.operations)[0];legacy.operations[op.id].tag='アイデア';
+  const z=boot(null,{state:legacy});await z.view('free');await z.click('edit-note',op.id);assert.ok(z.el('#dialogBody').innerHTML.includes('【アイデア】\nlegacy'));
+  z.submit('edit',{title:'t',text:'【アイデア】\nlegacy'});const tip=Object.values(z.state().operations).find(o=>o.parents.includes(op.id));assert.equal(tip.text,'【アイデア】\nlegacy');assert.equal(tip.tag,'');
+});
+test('exported JSON and Markdown names carry a sortable local timestamp; build time is shown when present',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.build={builtAt:'2099-05-31T12:34+09:00'};
+  const x=boot(null,{data});await x.click('json');assert.match(x.downloads.at(-1),/^cn-state\.synthetic-demo\.\d{8}-\d{6}\.export-[\w-]{6}\.json$/);
+  await x.click('markdown');assert.match(x.downloads.at(-1),/^synthetic-demo-notes-\d{8}-\d{6}\.md$/);
+  assert.ok(x.el('#subtitle').textContent.includes('生成 2099-05-31 12:34'));
+});
+test('reload returns to the same screen, filters and opened talk; invalid saved values fall back to defaults',async()=>{
+  const x=boot();await x.view('schedule');x.change('date','all');x.change('sort','priority');await x.view('talks');x.change('bookmark','attention');await x.click('open','T004');
+  const ui=JSON.parse(x.storage['cn.ui.synthetic-demo']);assert.equal(ui.view,'talks');assert.equal(ui.open,'T004');
+  const y=boot(null,{storage:{'cn.ui.synthetic-demo':x.storage['cn.ui.synthetic-demo']}});
+  assert.ok(y.el('#date').innerHTML.includes('value="all" selected'));assert.equal(y.el('#sort').value,'priority');assert.equal(y.el('#bookmark').value,'attention');
+  assert.ok(y.el('#content').innerHTML.includes('data-form="new-note" data-id="T004"'));assert.equal(Object.keys(y.state().operations).length,0);
+  const z=boot(null,{storage:{'cn.ui.synthetic-demo':JSON.stringify({view:'bogus',day:'1999-01-01',order:'x',open:'NOPE',session:'S-C'})}});
+  assert.ok(z.el('#date').innerHTML.includes('value="2099-06-01" selected'));assert.equal(z.el('#sort').value,'time');assert.ok(!z.el('#content').innerHTML.includes('data-form="new-note"'));
+});
+test('unverified sources show a quiet mark with review notes instead of a per-card warning',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  for(const t of data.talks)t.source.status='verified';
+  Object.assign(data.talks[0].source,{status:'needs_review',timeStatus:'verified',reviewNotes:['Synthetic <note>']});Object.assign(data.talks[1].source,{status:'inferred'});
+  const x=boot(null,{data});await x.view('talks');const h=x.el('#content').innerHTML;
+  assert.ok(!h.includes('class="warning">要確認'));assert.ok(h.includes('原本未照合 · 時刻は照合済み'));assert.ok(h.includes('title="Synthetic &lt;note&gt;"'));assert.ok(h.includes('推定値を含む'));
+  assert.equal((h.match(/「原本未照合」の印は/g)||[]).length,1);
+  for(const t of data.talks)t.source.status='verified';const y=boot(null,{data});await y.view('talks');assert.ok(!y.el('#content').innerHTML.includes('「原本未照合」の印は'));
+});
+test('dashboard is the home view: purpose, counts from user state, follow-up headings and backup reminder',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.analysis={interest:{goals:['Synthetic goal A','Synthetic goal B']},recommendations:{items:[{presentationId:'T002',recommended:true,tier:'S'}]}};
+  const x=boot(null,{data});let h=x.el('#content').innerHTML;
+  assert.ok(h.includes('DASHBOARD'));assert.ok(h.includes('data-goal="purpose"'));assert.ok(h.includes('まだJSONを書き出していません'));
+  assert.ok(h.includes('<div class="meta">聴講予定</div><b>0件</b>'));
+  await x.click('purpose-draft');assert.equal(x.state().registers['goal:purpose'].value,'・Synthetic goal A\n・Synthetic goal B');
+  for(const fn of x.handlers.input||[])fn({target:{dataset:{goal:'purpose'},tagName:'TEXTAREA',style:{},scrollHeight:100,value:'My own purpose',closest:()=>null}});
+  assert.equal(x.state().registers['goal:purpose'].value,'My own purpose');
+  await x.click('flag','T006',{kind:'planned'});
+  x.submit('new-note',{text:'【要フォロー】\nMail the author\n【疑問】\nWhy 5 K?'},'T001');x.submit('free',{title:'Hallway',date:'',text:'#TODO send slides'});
+  await x.view('dashboard');h=x.el('#content').innerHTML;
+  assert.ok(h.includes('<div class="meta">聴講予定</div><b>1件</b>'));assert.ok(h.includes('要フォロー（2）')&&h.includes('疑問・質問（1）'));
+  assert.ok(h.includes('Mail the author')&&h.includes('send slides')&&h.includes('Why 5 K?'));assert.ok(h.indexOf('send slides')<h.indexOf('Mail the author'));
+  assert.ok(h.includes('data-action="open" data-id="T006"'));assert.equal(x.state().registers['attention:T002'],undefined);
+  await x.click('json');assert.ok(x.el('#content').innerHTML.includes('この端末の最終JSON書き出し'));
+});
+test('networking candidates: user can add, edit and delete; AI candidates are overridden or hidden, never rewritten',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));
+  data.analysis={recommendations:{networking:{people:[{id:'synthetic-person',name:'Synthetic AI',affiliation:'Example',presentationIds:['T001'],reason:'Example',topic:'Topic',question:'Q',opener:'Hi',attendanceStatus:'unknown'}]}}};
+  const x=boot(null,{data});await x.view('networking');let h=x.el('#content').innerHTML;assert.ok(h.includes('>AI候補<'));assert.ok(h.includes('＋ 交流候補を追加'));
+  await x.click('add-person');assert.ok(x.el('#dialogBody').innerHTML.includes('data-form="person"'));
+  x.submit('person',{name:'',affiliation:'x'});assert.equal(Object.keys(x.state().registers).filter(k=>k.startsWith('prompt:contact.')).length,0);
+  x.submit('person',{name:'Synthetic <Mine>',affiliation:'Lab',topic:'Chat',presentationIds:'T002, NOPE T006',attendanceStatus:'confirmed'});
+  const key=Object.keys(x.state().registers).find(k=>k.startsWith('prompt:contact.u-'));const mine=JSON.parse(x.state().registers[key].value);
+  assert.deepEqual(mine.presentationIds,['T002','T006']);assert.equal(mine.attendanceStatus,'confirmed');
+  h=x.el('#content').innerHTML;assert.ok(h.includes('Synthetic &lt;Mine&gt;さん'));assert.ok(h.includes('>自分で追加<'));assert.ok(h.includes('懇親会出席：確認済み'));
+  const myId=key.slice('prompt:contact.'.length);
+  await x.click('edit-person',myId);assert.ok(x.el('#dialogBody').innerHTML.includes('value="T002 T006"'));
+  x.submit('person',{name:'Renamed',presentationIds:'T003'},myId);assert.ok(x.el('#content').innerHTML.includes('Renamedさん'));assert.equal(JSON.parse(x.state().registers[key].value).createdAt,mine.createdAt);
+  await x.click('edit-person','synthetic-person');x.submit('person',{name:'Synthetic AI',topic:'My topic',presentationIds:'T001'},'synthetic-person');
+  h=x.el('#content').innerHTML;assert.ok(h.includes('AI候補・編集済み')&&h.includes('My topic'));
+  await x.click('contact-note',myId);assert.ok(x.el('#content').innerHTML.includes('Renamedさんとの会話'));await x.view('networking');
+  x.confirm(false);await x.click('delete-person',myId);assert.ok(x.el('#content').innerHTML.includes('Renamedさん'));
+  x.confirm(true);await x.click('delete-person',myId);assert.ok(!x.el('#content').innerHTML.includes('Renamedさん'));
+  await x.click('delete-person','synthetic-person');h=x.el('#content').innerHTML;assert.ok(!h.includes('data-person="synthetic-person"'));assert.ok(h.includes('削除したAI候補（1）'));
+  await x.click('restore-person','synthetic-person');h=x.el('#content').innerHTML;assert.ok(h.includes('data-person="synthetic-person"')&&h.includes('>AI候補<')&&!h.includes('My topic'));
+  assert.equal(Object.keys(x.state().operations).length,0);x.context.CNCore.validateState(x.state(),'synthetic-demo');
+});
+test('copy falls back to a selectable field, then to a manual-copy dialog when clipboard access is unavailable',async()=>{
+  const x=boot();x.submit('new-note',{text:'rough <memo>'},'T001');
+  x.context.navigator.clipboard=undefined;let calls=0;x.document.execCommand=()=>{calls++;return true};
+  await x.click('prep','T001');assert.equal(calls,1);assert.ok(!x.el('#dialog').open);
+  x.document.execCommand=()=>false;await x.click('post','T001');
+  assert.ok(x.el('#dialog').open);assert.ok(x.el('#dialogBody').innerHTML.includes('copy-fallback'));assert.ok(x.el('#dialogBody').innerHTML.includes('rough &lt;memo&gt;'));
+  x.el('#dialog').open=false;x.context.navigator.clipboard={writeText:async()=>{throw Error('denied')}};x.document.execCommand=()=>false;await x.click('prep','T001');assert.ok(x.el('#dialog').open);
+});
+test('review fixes: networking view restores without AI people; conflict copies list a follow-up once',async()=>{
+  const x=boot(null,{storage:{'cn.ui.synthetic-demo':JSON.stringify({view:'networking'})}});
+  assert.ok(x.el('#content').innerHTML.includes('MEET · DISCUSS'));
+  const y=boot();y.submit('free',{title:'t',date:'',text:'【要フォロー】\nCall back'});
+  const st=y.state(),op=Object.values(st.operations)[0];
+  const twin={...op,id:'conflict-copy',stamp:{...op.stamp,actor:'other-device'}};st.operations[twin.id]=twin;
+  const z=boot(null,{state:st});const h=z.el('#content').innerHTML;
+  assert.equal((h.match(/Call back/g)||[]).length,1);assert.ok(h.includes('要フォロー（1）'));
 });

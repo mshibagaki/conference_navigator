@@ -98,6 +98,27 @@ def compose(official, artifacts, *, preview=False, allow_unverified=False):
             errors.append('recommendations: score is a subjective 0–1 value, not a probability')
         if type(rec.get('recommended')) is not bool:
             errors.append('recommendations: recommended must be boolean')
+    prep_seen = set()
+    for card in recs.get('preparationCards', []):
+        pid = card['presentationId']
+        if pid not in talks or pid in prep_seen:
+            errors.append('preparationCards: unknown/duplicate presentation reference')
+        prep_seen.add(pid)
+    people_seen = set()
+    for person in recs.get('networking', {}).get('people', []):
+        if person['id'] in people_seen or any(pid not in talks for pid in person['presentationIds']):
+            errors.append('networking: duplicate person or unknown presentation reference')
+        people_seen.add(person['id'])
+    for kind in ('flexibleBlocks', 'supplementaryEvents'):
+        for block in schedule.get(kind, []):
+            a, b = minute(block['start']), minute(block.get('end'))
+            if block['date'] not in dates or a is None or (b is not None and b <= a):
+                errors.append('schedule: invalid supplementary date/time')
+            ids = block.get('priorityIds', []) + block.get('additionalIds', [])
+            if len(ids) != len(set(ids)) or any(pid not in talks or talks[pid]['date'] != block['date'] for pid in ids):
+                errors.append('schedule: unknown/duplicate or wrong-date flexible presentation')
+    if any(item['presentationId'] not in talks for item in schedule.get('alternatives', [])):
+        errors.append('schedule: unknown alternative presentation')
     slots = []
     scheduled = set()
     for item in schedule.get('items', []):
@@ -120,6 +141,17 @@ def compose(official, artifacts, *, preview=False, allow_unverified=False):
                 errors.append('schedule: cannot attend a cancelled talk or break as a talk')
         elif item.get('kind') == 'fixed':
             date, room, start, end = (item.get(k) for k in ('date', 'roomId', 'start', 'end'))
+            for member in item.get('presentationIds', []):
+                talk = talks.get(member)
+                if (not talk or member in scheduled or talk['date'] != date
+                        or talk['roomId'] != room
+                        or talk.get('source', {}).get('timeScope') != 'session_start_only'):
+                    errors.append('schedule: invalid/duplicate session-only presentation')
+                    continue
+                session = next((s for s in official['sessions'] if s['id'] == talk['sessionId']), {})
+                if session.get('start') != start or session.get('end') != end:
+                    errors.append('schedule: session-only window must match the official session')
+                scheduled.add(member)
         else:
             errors.append('schedule: kind must be talk or fixed'); continue
         a, b = minute(start), minute(end)

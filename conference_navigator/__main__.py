@@ -1,6 +1,7 @@
 """Run from the repository: python -m conference_navigator --help."""
 import argparse
 import base64
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -121,6 +122,8 @@ def build(args):
             page, prefix = asset['source']['pdfPage'], assets_dir / asset['id']
             subprocess.run(['pdftoppm', '-f', str(page), '-l', str(page), '-scale-to', '1600', '-singlefile', '-png', str(pdf), str(prefix)], check=True, capture_output=True)
             asset['image'] = 'data:image/png;base64,' + base64.b64encode(Path(str(prefix) + '.png').read_bytes()).decode('ascii')
+    # Visible build time lets a user tell a stale copy (e.g. an offline phone copy) from the current one.
+    data['build'] = {'builtAt': datetime.now().astimezone().isoformat(timespec='minutes')}
     embedded = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
     html = (ROOT / 'web/index.html').read_text(encoding='utf-8')
     replacements = {'/* CN_CSS */': (ROOT/'web/app.css').read_text(encoding='utf-8'), '/* CN_DATA */': embedded, '/* CN_CORE */': (ROOT/'web/core.js').read_text(encoding='utf-8'), '/* CN_APP */': (ROOT/'web/app.js').read_text(encoding='utf-8')}
@@ -140,6 +143,15 @@ def build(args):
     report = {'format': 'conference-navigator-build-report', 'schemaVersion': 1, 'conferenceId': conf['id'], 'talkCount': len(data['talks']), 'sourcePdfPages': conf['pdfPages'], 'sourceSha256': hashlib.sha256(pdf.read_bytes()).hexdigest() if pdf else None, 'warnings': warnings, 'htmlSha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'privateOutput': True}
     dump(output.with_suffix('.build-report.json'), report)
     print('Built offline HTML. Source PDF copied beside it when provided.')
+    if args.versioned_copy:
+        # A new file name per build defeats apps that reopen an old handed-over copy (e.g. mobile "open in").
+        stamp = data['build']['builtAt'][:16].replace('-', '').replace(':', '').replace('T', '-')
+        copy = output.with_name(f'{output.stem}-{stamp}{output.suffix}')
+        copy.write_text(html, encoding='utf-8')
+        print('Versioned copy: ' + copy.name)
+        older = sorted(x.name for x in output.parent.glob(output.stem + '-' + '[0-9]' * 8 + '-' + '[0-9]' * 4 + output.suffix) if x != copy)
+        if older:
+            print('Older versioned copies (not deleted): ' + ', '.join(older))
     print(f'Talks: {len(data["talks"])}; warnings: {len(warnings)}')
     for warning in warnings:
         print('REVIEW: ' + warning)
@@ -193,7 +205,7 @@ def main():
         print('Composed a delivery bundle. Official/AI inputs and user state were not modified.')
     p.set_defaults(run=compose_command)
     p = sub.add_parser('build', help='Create self-contained HTML in an external private directory')
-    p.add_argument('--data', required=True); p.add_argument('--output', required=True); p.add_argument('--pdf'); p.add_argument('--render-assets', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true'); p.set_defaults(run=build)
+    p.add_argument('--data', required=True); p.add_argument('--output', required=True); p.add_argument('--pdf'); p.add_argument('--render-assets', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true'); p.add_argument('--versioned-copy', action='store_true', help='Also write <name>-YYYYMMDD-HHMM.html beside the output'); p.set_defaults(run=build)
     try:
         args = parser.parse_args(); args.run(args)
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
