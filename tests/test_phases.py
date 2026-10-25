@@ -81,6 +81,63 @@ class PhaseTests(unittest.TestCase):
             result = subprocess.run(['python3','-m','conference_navigator','build','--data',str(source),'--output',str(output)],cwd=ROOT,capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0); self.assertFalse(output.exists())
 
+    def test_preparation_rejects_unknown_duplicate_and_malformed_cards(self):
+        recs = self.layers['recommendations']
+        recs['preparationCards'] = [{'presentationId': 'T001', 'summary': 'Synthetic summary', 'listenFor': 'Synthetic focus'}]
+        self.rehash()
+        self.assertEqual(len(compose(self.official, self.layers)['analysis']['recommendations']['preparationCards']), 1)
+        recs['preparationCards'].append(copy.deepcopy(recs['preparationCards'][0])); self.rehash()
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            compose(self.official, self.layers)
+        recs['preparationCards'][1]['presentationId'] = 'missing'; self.rehash()
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            compose(self.official, self.layers)
+        recs['preparationCards'] = [{'presentationId': 'T001'}]; self.rehash()
+        with self.assertRaises(ValueError):
+            compose(self.official, self.layers)
+
+    def test_networking_rejects_unknown_talk(self):
+        self.layers['recommendations']['networking'] = {'people': [{
+            'id': 'synthetic-person', 'name': 'Synthetic Person', 'affiliation': 'Synthetic institute',
+            'presentationIds': ['missing'], 'reason': 'Synthetic reason', 'topic': 'Synthetic topic',
+            'question': 'Synthetic question', 'opener': 'Synthetic opener', 'attendanceStatus': 'unknown'
+        }]}
+        self.rehash()
+        with self.assertRaisesRegex(ValueError, 'networking'):
+            compose(self.official, self.layers)
+
+    def test_flexible_blocks_reject_wrong_date_duplicate_and_unknown_references(self):
+        block = {'date': '2099-06-01', 'start': '09:00', 'end': '10:00',
+                 'title': 'Synthetic flexible visit', 'note': 'Travel not assessed',
+                 'priorityIds': ['T001']}
+        self.layers['schedule']['flexibleBlocks'] = [block]
+        compose(self.official, self.layers)
+        for change in ({'date': '2099-06-02'}, {'additionalIds': ['T001']},
+                       {'priorityIds': ['missing']}, {'end': '08:00'}):
+            with self.subTest(change=change):
+                self.layers['schedule']['flexibleBlocks'] = [{**block, **change}]
+                with self.assertRaisesRegex(ValueError, 'schedule:'):
+                    compose(self.official, self.layers)
+
+    def test_session_only_members_use_official_window_without_inventing_talk_times(self):
+        from conference_navigator.pipeline import conference_digest
+        talk = self.official['talks'][0]
+        talk['source']['timeScope'] = 'session_start_only'
+        talk['source']['status'] = 'needs_review'
+        talk['end'] = ''
+        for obj in self.layers.values():
+            obj['conferenceDigest'] = conference_digest(self.official)
+        self.layers['interest']['mustAttend'] = ['T001']
+        self.layers['schedule']['items'] = [{
+            'kind': 'fixed', 'title': 'Synthetic session', 'date': talk['date'],
+            'roomId': talk['roomId'], 'start': '09:00', 'end': '10:00',
+            'presentationIds': ['T001']}]
+        self.rehash()
+        compose(self.official, self.layers, allow_unverified=True)
+        self.layers['schedule']['items'][0]['end'] = '09:30'
+        with self.assertRaisesRegex(ValueError, 'official session'):
+            compose(self.official, self.layers, allow_unverified=True)
+
 
 if __name__ == '__main__':
     unittest.main()

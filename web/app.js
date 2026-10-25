@@ -4,6 +4,27 @@
   const $=s=>document.querySelector(s),esc=C.escape,KEY='cn.state.'+CONF.id,DRAFT='cn.drafts.'+CONF.id;
   const talkMap=new Map(DATA.talks.map(t=>[t.id,t])),sessionMap=new Map(DATA.sessions.map(s=>[s.id,s])),roomMap=new Map(DATA.rooms.map(r=>[r.id,r]));
   const TAGS=['','目的','手法','結果・議論','Q&A','疑問','アイデア','要フォロー'];
+  // One note can hold several tagged sections: a line starting with 【見出し】 opens a section.
+  // "#目的" style shorthand (and a few aliases) is normalized to 【目的】 when the note is saved.
+  // Tag buttons: defaults plus user additions, stored as one line per tag in the existing prompt register.
+  function tagList(){const v=get('prompt','noteTags','');const list=v?v.split('\n').map(x=>x.trim()).filter(Boolean):[];return list.length?[...new Set(list)]:TAGS.filter(Boolean)}
+  function cleanTag(s){return String(s||'').replace(/[【】#＃\n]/g,'').trim().slice(0,20)}
+  const TAG_ALIASES={Q:'Q&A',QA:'Q&A',質問:'Q&A',結果:'結果・議論',議論:'結果・議論',フォロー:'要フォロー',TODO:'要フォロー',todo:'要フォロー'};
+  const DEFAULT_NOTE_TEMPLATE='【目的】\n\n【手法】\n\n【結果・議論】\n\n【疑問】\n';
+  function sections(text){
+    const parts=[],re=/^【([^】\n]{1,20})】[ \t　]*/gm;let last=0,tag='',m;
+    const push=body=>{if(body.trim()||tag)parts.push({tag,body:body.trim()})};
+    while((m=re.exec(text))){push(text.slice(last,m.index));tag=m[1];last=re.lastIndex}
+    push(text.slice(last));return parts;
+  }
+  function normalizeNote(text){
+    const t=String(text).replace(/^[#＃]([^\s#＃【】]+)[ \t　]*/gm,(m,k)=>{const tag=tagList().includes(k)?k:TAG_ALIASES[k];return tag?'【'+tag+'】':m});
+    const parts=sections(t);if(!parts.some(p=>p.tag))return t;
+    // Unused template headings are dropped so a half-filled template saves cleanly.
+    return parts.filter(p=>p.body).map(p=>p.tag?'【'+p.tag+'】\n'+p.body:p.body).join('\n\n');
+  }
+  function abstractText(t){return String(t.abstract||'').replace(/[ \t　]{2,}/g,' ').replace(/\n[ \t]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+  function abstractDetails(t,label='要旨本文'){return '<details class="abstract-box"><summary>'+esc(label)+'</summary><p class="abstract">'+esc(abstractText(t)||'本文未収録。原本PDFを確認してください。')+'</p></details>'}
   const DEFAULT_PROMPTS={prep:'次は {{演題番号}}「{{演題名}}」を聴きます。\n日時：{{日時}}\n会場：{{会場}}\n著者：{{著者一覧}}\n出典：{{要旨ページ}}\n自分の関心：{{研究関心}}\n\n以下の要旨を基に3分で予習できるよう、①背景、②課題、③手法、④結果、⑤自分の関心との接点、⑥聴講時に注目する点、⑦質問候補2つを整理してください。要旨にない内容は推測と明記してください。\n\n{{要旨本文}}\n\n注目ポイント：{{注目ポイント}}\n質問案：{{質問案}}',post:'以下の講演メモを①要点、②新規性、③自分の関心との接点、④次の行動、⑤質問、⑥調べる文献に整理してください。メモにない事実は補わないでください。\n\n{{演題番号}} {{演題名}}\n{{ラフメモ}}',day:'{{日付}}の学会メモを、重要な発見、アイデア、話した人、要フォロー、翌日の予定に整理してください。\n\n{{メモ}}',final:'以下の学会メモから重要な発見、研究・仕事への応用、フォローアップ、7日以内の行動を整理してください。メモにない事実は補わないでください。\n\n{{全メモ}}'};
   let storageError='',saved;
   try{saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved)C.validateState(saved,CONF.id)}catch(e){storageError='端末内データを読み込めません。保存JSONから取り込んでください';saved=null}
@@ -15,8 +36,12 @@
   function recommendation(t){return recMap.get(t.id)||(t.recommendation?{recommended:!!t.recommendation.attention,scores:t.recommendation.scores}:null)}
   function baseline(t,k){return recMap.get(t.id)?.[k]??t[k]??''}
   const planItems=ANALYSIS.schedule?.items||[];
+  const prepCards=ANALYSIS.recommendations?.preparationCards||[],prepMap=new Map(prepCards.map(p=>[p.presentationId,p]));
+  const networking=ANALYSIS.recommendations?.networking||{};
+  const PREP_LABELS={unread:'未読',overview:'概要確認',deep:'深掘り済み'};
 
-  let view='talks',day=CONF.dates[0],bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
+  const hasTypes=DATA.talks.some(t=>t.presentationType==='poster')&&DATA.talks.some(t=>t.presentationType==='oral');
+  let view='dashboard',prepScope='oral',prepDay='all',prepUnread=false,day=CONF.dates[0],ptype='all',order='time',bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
   let noteCache=null;
   function allNotes(){return noteCache||(noteCache=C.liveNotes(engine.state))}
   let drafts={};try{drafts=JSON.parse(localStorage.getItem(DRAFT)||'{}')||{}}catch(e){}
@@ -29,13 +54,20 @@
   function localSave(){noteCache=null;try{localStorage.setItem(KEY,JSON.stringify(engine.state));storageError=''}catch(e){storageError='端末内保存に失敗。JSONを書き出してください'}dirty=true;scheduleSave();status()}
   function saveDrafts(){try{localStorage.setItem(DRAFT,JSON.stringify(drafts))}catch(e){toast('入力途中を保存できません。本文をコピーして退避してください')}}
   function update(k,id,v){engine.set(k,id,v);localSave()}
+  // day may be 'all'.
+  function onDay(t){return day==='all'||t.date===day}
   function now(){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:CONF.timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {date:parts.year+'-'+parts.month+'-'+parts.day,time:parts.hour+':'+parts.minute,minute:Number(parts.hour)*60+Number(parts.minute)}}
   function start(t){return get('start',t.id,t.start)}
   function end(t){return get('end',t.id,t.end||'')}
-  function range(t){return start(t)+'–'+(end(t)||'未確認')}
+  function range(t){if(t.source?.timeScope==='session_start_only'&&!engine.state.registers['start:'+t.id]&&!engine.state.registers['end:'+t.id]){const s=sessionMap.get(t.sessionId);return (s?.start||t.start)+'–'+(s?.end||'未確認')+' 枠内（個別時刻未公表）'}return start(t)+'–'+(end(t)||'未確認')}
   function room(t){return roomMap.get(t.roomId)?.label||t.roomId}
   function current(t,n=now()){return t.date===n.date&&C.minute(start(t))<=n.minute&&C.minute(end(t))!==null&&n.minute<C.minute(end(t))}
   function sortTalks(a,b){return a.date.localeCompare(b.date)||(C.minute(start(a))??1440)-(C.minute(start(b))??1440)||a.id.localeCompare(b.id)}
+  // Natural ID order (P2 before P10) for browsing posters by board number across days.
+  const TIER_RANK={S:0,A:1,B:2,C:3};
+  function tierOf(t){return get('tier',t.id,baseline(t,'tier')||'B')}
+  function sortByPriority(a,b){return (TIER_RANK[tierOf(a)]??9)-(TIER_RANK[tierOf(b)]??9)||sortTalks(a,b)}
+  function sortById(a,b){return a.id.localeCompare(b.id,undefined,{numeric:true,sensitivity:'base'})||sortTalks(a,b)}
   function noteList(id){return allNotes().filter(n=>n.kind==='talk'&&n.talkId===id)}
   function match(t,kind=bookmark){return kind==='all'||kind==='recommended'&&recommendation(t)?.recommended||kind==='attention'&&flag('attention',t.id)||kind==='planned'&&flag('planned',t.id)||kind==='either'&&(flag('planned',t.id)||flag('attention',t.id))||kind==='done'&&flag('done',t.id)||kind==='missed'&&flag('missed',t.id)||kind==='notes'&&noteList(t.id).length>0}
   function button(action,label,id='',extra=''){return '<button data-action="'+action+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>'}
@@ -46,57 +78,198 @@
   function growAll(){document.querySelectorAll('textarea').forEach(grow)}
   function status(){const s=storageError||syncError||(folder?(busy?'フォルダ処理中':dirty?'フォルダ保存待ち':'フォルダ保存済み'):'端末内保存 / JSONで受け渡し');$('#status').textContent=s;if(view==='sync'){const el=$('#syncStatus');if(el)el.textContent=s+'\n保存 '+(lastSaved||'未保存')+' / 読み込み '+(lastRead||'未確認')+(pendingRead?'\n入力が終わってから別端末の変更を取り込みます':'')}}
   function navSize(){document.documentElement.style.setProperty('--navh',Math.ceil($('nav').getBoundingClientRect().height+15)+'px');document.body.style.paddingBottom=(Math.ceil($('#clockbar').getBoundingClientRect().height)+30)+'px'}
+  // Remember where the viewer was (per device, not synced) so a reload returns to the same screen.
+  // Kept in the URL hash, which survives a reload even where storage does not, and in localStorage.
+  const UI_KEY='cn.ui.'+CONF.id,VIEWS=['dashboard','prepare','networking','talks','schedule','free','ai','settings','sync'];let scrollTimer;
+  function uiState(){return {view,day,ptype,order,bookmark,session,prepScope,prepDay,prepUnread:prepUnread?'1':'',open:openId}}
+  let lastUI='';
+  function saveUI(){const s=uiState(),snap=JSON.stringify({...s,scrollY:Math.round(window.scrollY||0)});if(snap===lastUI)return;lastUI=snap;try{localStorage.setItem(UI_KEY,snap)}catch(e){}
+    try{if(typeof location!=='undefined'&&typeof history!=='undefined'&&history.replaceState){const h='#'+new URLSearchParams(Object.entries(s).filter(([,v])=>v)).toString();if(location.hash!==h)history.replaceState(null,'',h)}}catch(e){}}
+  function restoreUI(){
+    let s=null,stored=null;try{const h=typeof location!=='undefined'?location.hash.slice(1):'';if(h.includes('view='))s=Object.fromEntries(new URLSearchParams(h))}catch(e){}
+    try{stored=JSON.parse(localStorage.getItem(UI_KEY)||'null')}catch(e){}
+    s=s||stored;if(!s||typeof s!=='object')return 0;const one=(v,list)=>list.includes(v);
+    if(one(s.view,VIEWS)&&!(s.view==='prepare'&&!prepCards.length))view=s.view;
+    if(s.day==='all'||CONF.dates.includes(s.day))day=s.day;
+    if(one(s.ptype,['all','oral','poster']))ptype=s.ptype;
+    if(one(s.order,['time','id','priority']))order=s.order;
+    if(one(s.bookmark,['all','recommended','attention','planned','either','done','missed','notes']))bookmark=s.bookmark;
+    if(sessionMap.has(s.session)&&(day==='all'||sessionMap.get(s.session).date===day))session=s.session;
+    if(one(s.prepScope,['oral','poster','deep','all']))prepScope=s.prepScope;
+    if(s.prepDay==='all'||CONF.dates.includes(s.prepDay))prepDay=s.prepDay;
+    prepUnread=s.prepUnread==='1'||s.prepUnread===true;
+    if(talkMap.has(s.open)&&['talks','schedule'].includes(view))openId=forcedId=s.open;
+    return stored?.view===view&&Number(stored.scrollY)>0?Number(stored.scrollY):0;
+  }
   function renderFilters(){
     $('#filters').hidden=!['talks','schedule'].includes(view);
-    $('#date').innerHTML=CONF.dates.map(d=>'<option '+(day===d?'selected':'')+'>'+d+'</option>').join('');
+    $('#date').innerHTML='<option value="all" '+(day==='all'?'selected':'')+'>全日程</option>'+CONF.dates.map(d=>'<option value="'+esc(d)+'" '+(day===d?'selected':'')+'>'+esc(d)+'</option>').join('');
     $('#bookmark').value=view==='schedule'?'planned':bookmark;$('#bookmark').disabled=view==='schedule';
-    $('#session').innerHTML='<option value="">この日のすべての枠</option>'+DATA.sessions.filter(s=>s.date===day).map(s=>'<option value="'+esc(s.id)+'" '+(session===s.id?'selected':'')+'>'+esc(s.start+' '+s.roomId+' '+s.title)+'</option>').join('');
+    $('#ptype').hidden=!hasTypes;$('#ptype').value=ptype;$('#sort').value=order;
+    $('#session').innerHTML='<option value="">'+(day==='all'?'全日程のすべての枠':'この日のすべての枠')+'</option>'+DATA.sessions.filter(s=>day==='all'||s.date===day).map(s=>'<option value="'+esc(s.id)+'" '+(session===s.id?'selected':'')+'>'+esc((day==='all'?s.date.slice(5)+' ':'')+s.start+' '+s.roomId+' '+s.title)+'</option>').join('');
   }
   function render(){
     document.querySelectorAll('nav [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));renderFilters();
-    if(view==='talks'||view==='schedule')renderTalks();else if(view==='free')renderFree();else if(view==='ai')renderAI();else renderSync();
-    growAll();status();navSize();
+    if(view==='talks'||view==='schedule')renderTalks();else if(view==='dashboard')renderDashboard();else if(view==='settings')renderSettings();else if(view==='prepare')renderPreparation();else if(view==='networking')renderNetworking();else if(view==='free')renderFree();else if(view==='ai')renderAI();else renderSync();
+    if(ANALYSIS.preview&&['prepare','networking'].includes(view))$('#content').innerHTML='<div class="warning">プレビュー：関心・候補・予定の確認が完了していません。予定は未確定です。</div>'+$('#content').innerHTML;
+    if(view==='prepare'&&DATA.talks.some(t=>t.source?.status!=='verified'))$('#content').innerHTML='<div class="warning">原本との照合が未完了の演題を含む暫定版です。予習の整理と原本を併せて確認してください。</div>'+$('#content').innerHTML;
+    growAll();status();navSize();saveUI();
+  }
+  function prepControls(id){
+    return '<label>自分の予習状況 <select data-preparation="'+esc(id)+'" aria-label="'+esc(id)+'の予習状況">'+Object.entries(PREP_LABELS).map(([k,label])=>'<option value="'+k+'" '+(get('preparation',id,'unread')===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+  }
+  function prepBody(p,t){
+    return '<p class="prep-summary">'+esc(p.summary)+'</p><p><b>聴く・見るポイント</b><br>'+esc(p.listenFor)+'</p><p class="meta"><b>対象・適用範囲</b> '+esc(p.applicationLimit||'')+'</p>'+(p.prerequisites?.length?'<div class="meta">予習キーワード：'+esc(p.prerequisites.join(' / '))+'</div>':'')+(p.question?'<p class="prep-question"><b>質問の入口</b><br>'+esc(get('question',t.id,p.question))+'</p>':'')+prepControls(t.id);
+  }
+  function agendaHTML(){
+    const s=ANALYSIS.schedule||{};
+    const flexible=s.flexibleBlocks||[],events=s.supplementaryEvents||[];
+    return '<details class="goals"><summary>参加予定・ポスター時間</summary>'+CONF.dates.map(d=>'<p><b>'+esc(d)+'</b><br>'+planItems.filter(p=>(p.kind==='talk'?talkMap.get(p.presentationId)?.date:p.date)===d).map(p=>{const t=talkMap.get(p.presentationId);return '<span class="agenda-item">'+esc(p.kind==='talk'?(t?.start+' '+t?.id):(p.start+' '+p.title))+'</span>'}).join('')+'</p>'+flexible.filter(b=>b.date===d).map(b=>'<p>'+esc(b.start+'–'+b.end+' '+b.title)+'<br><span class="meta">'+esc(b.note||'')+'</span></p>').join('')+events.filter(e=>e.date===d).map(e=>'<p><b>'+esc(e.start+'〜 '+e.title)+'</b><br>'+esc(e.venue||'')+'<br><span class="meta">'+esc(e.note||'')+'</span></p>').join('')).join('')+'</details>';
+  }
+  function renderPreparation(){
+    const cards=prepCards.filter(p=>{const t=talkMap.get(p.presentationId);return t&&(prepDay==='all'||t.date===prepDay)&&(prepScope==='all'||prepScope==='deep'&&p.deepDive||prepScope===t.presentationType)&&(!prepUnread||get('preparation',t.id,'unread')==='unread')});
+    const read=prepCards.filter(p=>get('preparation',p.presentationId,'unread')!=='unread').length;
+    let html='<section class="prep-intro"><div class="eyebrow">READ · THINK · ASK</div><h2>短くつかんで、気になる発表を深く</h2><p>概要を読んで、聴きたい点を一つ決める。AIの予習と自分の記録を使って準備できます。</p><div class="prep-progress">'+read+' / '+prepCards.length+' 件を概要確認 <progress max="'+prepCards.length+'" value="'+read+'" aria-label="予習の進捗"></progress></div><p class="meta">要旨に基づくAIの整理です。出典の確認状態は各演題の原本リンクで確認できます。予習状況・注目・聴講予定はそれぞれ別に保存されます。</p></section>'+agendaHTML();
+    html+='<div class="prep-tools actions">'+Object.entries({oral:'全口頭講演',poster:'注目ポスター',deep:'重点予習',all:'すべて'}).map(([k,label])=>button('prep-scope',label,k,'aria-pressed="'+(prepScope===k)+'"')).join('')+'<select id="prepDate" aria-label="予習の日付"><option value="all">全日程</option>'+CONF.dates.map(d=>'<option value="'+esc(d)+'" '+(prepDay===d?'selected':'')+'>'+esc(d)+'</option>').join('')+'</select>'+button('prep-unread','未読だけ','','aria-pressed="'+prepUnread+'"')+'</div><p class="meta">'+cards.length+'件'+(prepScope==='poster'?' / 注目候補から選んで見学。全件の巡回を前提にしていません。':'')+'</p>';
+    html+=cards.map(p=>{const t=talkMap.get(p.presentationId);return '<article class="card preparation-card" data-prep-card="'+esc(t.id)+'"><div class="meta">'+esc(t.date+' / '+range(t))+'</div><div class="actions"><span class="code">'+esc(t.id)+'</span>'+(p.priorityLabel?'<span class="badge">'+esc(p.priorityLabel)+'</span>':'')+(p.deepDive?'<span class="badge">重点予習</span>':'')+'</div><h3>'+esc(t.title)+'</h3>'+prepBody(p,t)+abstractDetails(t)+'<div class="actions">'+pdfLink(t.source?.pdfPage,'原本PDF p.'+t.source?.pdfPage)+button('open','要旨・著者・メモを開く',t.id)+button('flag','★ 注目',t.id,'data-kind="attention" aria-pressed="'+!!flag('attention',t.id)+'"')+'</div></article>'}).join('');
+    $('#content').innerHTML=html+(cards.length?'':'<p class="empty">条件に合う予習はありません</p>');
+  }
+  // Networking candidates: AI proposals stay read-only data. The user's additions, edits and removals are kept
+  // per person as JSON in the existing prompt register (contact.<id>) so state from this build stays importable by older builds.
+  const CONTACT_PREFIX='prompt:contact.';
+  function contactOverride(id){const raw=get('prompt','contact.'+id,'');if(!raw)return null;try{const v=JSON.parse(raw);return v&&typeof v==='object'&&!Array.isArray(v)?v:null}catch(e){return null}}
+  function contacts(){
+    const out=[],seen=new Set();
+    for(const p of networking.people||[]){seen.add(p.id);const o=contactOverride(p.id);out.push(o?.deleted?{...p,source:'ai',hidden:true}:{...p,...(o||{}),id:p.id,source:'ai',edited:!!o})}
+    const mine=Object.keys(engine.state.registers).filter(k=>k.startsWith(CONTACT_PREFIX)).map(k=>k.slice(CONTACT_PREFIX.length)).filter(id=>!seen.has(id)).map(id=>({...contactOverride(id),id,source:'user'})).filter(p=>!p.deleted&&p.name);
+    return [...out,...mine.sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))];
+  }
+  function personCard(p){
+    const origin=p.source==='user'?'自分で追加':p.edited?'AI候補・編集済み':'AI候補';
+    return '<article class="card" data-person="'+esc(p.id)+'"><span class="badge">'+esc(p.priority||'交流候補')+'</span><span class="badge">'+origin+'</span><h3>'+esc(p.name)+'さん</h3><div class="meta">'+esc(p.affiliation||'')+' / 懇親会出席：'+(p.attendanceStatus==='confirmed'?'確認済み':'未確認')+'</div>'
+      +(p.topic||p.reason?'<p>'+(p.topic?'<b>'+esc(p.topic)+'</b><br>':'')+esc(p.reason||'')+'</p>':'')+(p.opener?'<p><b>話しかけ方</b><br>'+esc(p.opener)+'</p>':'')+(p.question?'<p class="prep-question"><b>質問例</b><br>'+esc(p.question)+'</p>':'')+(p.opportunity?'<p class="meta">'+esc(p.opportunity)+'</p>':'')
+      +'<div class="actions">'+(p.presentationIds||[]).filter(id=>talkMap.has(id)).map(id=>button('open',esc(id)+'を開く',id)).join('')+'</div><div class="actions">'+button('contact-note','会話メモを書く',p.id)+button('edit-person','編集',p.id)+button('delete-person','削除',p.id)+'</div></article>';
+  }
+  function renderNetworking(){
+    const events=ANALYSIS.schedule?.supplementaryEvents||[],list=contacts(),hidden=list.filter(p=>p.hidden);
+    $('#content').innerHTML='<section class="prep-intro"><div class="eyebrow">MEET · DISCUSS</div><h2>発表から会話を始める</h2><p>'+esc(networking.note||'関連する発表を入口にした交流候補です。参加の有無は現地で確認してください。')+'</p><div class="actions">'+button('add-person','＋ 交流候補を追加')+'</div></section>'
+      +events.map(e=>'<article class="card"><h3>'+esc(e.date+' '+e.start+'〜 '+e.title)+'</h3><p>'+esc(e.venue||'')+'</p><p class="meta">'+esc(e.note||'')+'</p></article>').join('')
+      +(networking.introduction?'<details><summary>自己紹介のたたき台</summary><p>'+esc(networking.introduction)+'</p></details>':'')
+      +(list.some(p=>!p.hidden)?list.filter(p=>!p.hidden).map(personCard).join(''):'<p class="empty">交流候補はありません。「＋ 交流候補を追加」で登録できます。</p>')
+      +(hidden.length?'<details><summary>削除したAI候補（'+hidden.length+'）</summary>'+hidden.map(p=>'<div class="session-row">'+esc(p.name)+'さん '+button('restore-person','元に戻す',p.id)+'</div>').join('')+'</details>':'');
+  }
+  function showPersonForm(id=''){
+    const p=id?contacts().find(x=>x.id===id):{};if(!p)return;
+    const field=(name,label,multi)=>'<label>'+label+(multi?'<textarea name="'+name+'">'+esc(p[name]||'')+'</textarea>':'<input name="'+name+'" value="'+esc(p[name]||'')+'">')+'</label>';
+    showDialog(id?'交流候補を編集':'交流候補を追加','<form data-form="person" data-id="'+esc(id)+'">'+field('name','氏名（必須）')+field('affiliation','所属')+field('priority','分類（例：まず話したい）')+field('topic','話したい話題')+field('reason','接点・理由',true)+field('opener','話しかけ方',true)+field('question','質問例',true)+field('opportunity','会える機会・メモ',true)
+      +'<label>関連演題の番号（空白・カンマ区切り）<input name="presentationIds" value="'+esc((p.presentationIds||[]).join(' '))+'"></label><label>懇親会出席<select name="attendanceStatus"><option value="unknown">未確認</option><option value="confirmed" '+(p.attendanceStatus==='confirmed'?'selected':'')+'>確認済み</option></select></label>'
+      +(p.source==='ai'?'<p class="meta">AI候補の内容を上書きします。元のAI候補は削除→元に戻すで復元できます。</p>':'')+'<div class="actions"><button class="primary">保存</button>'+button('close','キャンセル')+'</div></form>');
+  }
+  function savePerson(id,vals){
+    const name=String(vals.name||'').trim();if(!name){toast('氏名を入力してください');return}
+    const ids=String(vals.presentationIds||'').split(/[\s,、，]+/).filter(Boolean),valid=ids.filter(x=>talkMap.has(x));
+    const old=id?contacts().find(x=>x.id===id):null,key=id||'u-'+C.uid().replace(/[^\w-]/g,'').slice(0,12);
+    const rec={name,attendanceStatus:vals.attendanceStatus==='confirmed'?'confirmed':'unknown',presentationIds:valid,createdAt:old?.createdAt||new Date().toISOString()};
+    for(const k of ['affiliation','priority','topic','reason','opener','question','opportunity'])rec[k]=String(vals[k]||'').trim();
+    update('prompt','contact.'+key,JSON.stringify(rec));$('#dialog').close();render();
+    toast(valid.length<ids.length?'保存しました（存在しない演題番号は除外：'+ids.filter(x=>!talkMap.has(x)).join(' ')+'）':'保存しました');
   }
   function renderTalks(){
-    const kind=view==='schedule'?'planned':bookmark;
-    let rows=DATA.talks.filter(t=>t.date===day&&(!session||t.sessionId===session)&&match(t,kind)&&(!query||textIndex.get(t.id).includes(query))).sort(sortTalks);
-    if(forcedId&&!rows.some(t=>t.id===forcedId)){const t=talkMap.get(forcedId);if(t)rows.push(t);rows.sort(sortTalks)}
+    const kind=view==='schedule'?'planned':bookmark,byTime=order==='time',sorter=order==='id'?sortById:order==='priority'?sortByPriority:sortTalks;
+    let rows=DATA.talks.filter(t=>onDay(t)&&(ptype==='all'||t.presentationType===ptype)&&(!session||t.sessionId===session)&&match(t,kind)&&(!query||textIndex.get(t.id).includes(query))).sort(sorter);
+    if(forcedId&&!rows.some(t=>t.id===forcedId)){const t=talkMap.get(forcedId);if(t)rows.push(t);rows.sort(sorter)}
     const all=rows.slice(),shown=rows.slice(0,limit),notesByTalk=new Map(allNotes().filter(n=>n.kind==='talk').map(n=>[n.talkId,true]));
-    $('#filterSummary').textContent=(session?'この枠の全演題 · ':'')+rows.length+'件'+(session?'（枠の絞り込み中）':'');
+    $('#filterSummary').textContent=(session?'この枠の全演題 · ':'')+rows.length+'件'+(session?'（枠の絞り込み中）':'')+' · '+({time:'時間順',id:'演題番号順',priority:'優先度順（S→C、同順位は時間順）'})[order];
     let html=ANALYSIS.preview?'<div class="warning">プレビュー：関心・候補・予定の確認が完了していません。予定は未確定です。</div>':'';html+=session?button('clear-session','枠の絞り込みを解除'):'';if(view==='schedule'&&planItems.length)html+='<details><summary>AIの聴講予定案（自分の聴講予定とは別）</summary>'+planItems.map(p=>{const talk=talkMap.get(p.presentationId);return '<div>'+esc(p.kind==='talk'?(talk?.date+' '+(p.start||talk?.start)+'–'+(p.end||talk?.end)+' '+(talk?.title||p.presentationId)):(p.date+' '+p.start+'–'+p.end+' '+(p.title||'固定予定')))+'</div>'}).join('')+button('adopt-plan','この案を聴講予定に追加')+'</details>';
-    if((INTEREST.goals||CONF.goals)?.length)html+='<details class="goals"><summary>今回の目標</summary>'+(INTEREST.goals||CONF.goals).map((g,i)=>'<label>'+esc(g)+' <input class="inline-field" type="number" min="0" data-goal="'+i+'" value="'+esc(get('goal',String(i),'0'))+'" aria-label="目標の進捗"></label>').join('')+'</details>';
+    if(view==='schedule'&&ptype!=='oral')html+=posterPlanHTML();
+    if(shown.some(t=>t.source?.status!=='verified'))html+='<p class="meta">「原本未照合」の印は、著者・本文などの原本との最終照合が済んでいないことを示します。重要な情報は原本PDFで確認してください。</p>';
     let previous=null;
     for(const t of shown){
-      if(view==='schedule'&&previous&&previous.roomId!==t.roomId){const before=C.minute(end(previous)),after=C.minute(start(t)),gap=before===null||after===null?NaN:after-before;html+='<div class="transfer">会場移動　'+esc(room(previous))+' → '+esc(room(t))+(Number.isFinite(gap)?' / '+(gap>=0?'空き '+gap+'分':'時刻重複'):'')+' '+button('maps','会場図',t.roomId)+'</div>'}
-      const collisions=view==='schedule'?all.filter(x=>x.id!==t.id&&C.overlaps(t,x,engine)>0):[];
+      // Day headings and transfer hints only make sense when rows follow the clock.
+      if(byTime&&day==='all'&&previous?.date!==t.date)html+='<h3 class="day-heading">'+esc(t.date)+'</h3>';
+      if(byTime&&view==='schedule'&&previous&&previous.date===t.date&&previous.roomId!==t.roomId){const before=C.minute(end(previous)),after=C.minute(start(t)),gap=before===null||after===null?NaN:after-before;html+='<div class="transfer">会場移動　'+esc(room(previous))+' → '+esc(room(t))+(Number.isFinite(gap)?' / '+(gap>=0?'空き '+gap+'分':'時刻重複'):'')+' '+button('maps','会場図',t.roomId)+'</div>'}
+      const collisions=view==='schedule'?all.filter(x=>x.id!==t.id&&clash(t,x)>0):[];
       html+='<article class="card" data-talk="'+esc(t.id)+'"><div class="talk-heading"><div><div class="time">'+esc(range(t))+'</div><div class="meta">'+esc(room(t))+'</div><div class="code">'+esc(t.id)+'</div></div><div><button class="open-talk" data-action="open" data-id="'+esc(t.id)+'" aria-expanded="'+(openId===t.id)+'">'+esc(t.title)+'</button><div class="meta">'+esc(t.authors.map(a=>(a.presenting?'○':'')+a.name+(a.affiliation?'（'+a.affiliation+'）':'')).join('、'))+'</div><div>'+['attention','planned','done','missed'].filter(k=>flag(k,t.id)).map(k=>'<span class="badge">'+({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k]+'</span>').join('')+(recommendation(t)?.recommended?'<span class="badge">AIおすすめ</span>':'')+(notesByTalk.has(t.id)?'<span class="badge">メモあり</span>':'')+'<span class="badge">優先度 '+esc(get('tier',t.id,baseline(t,'tier')||'B'))+'</span>'+(t.recommendation?.scores?'<span class="badge" title="'+esc(Object.entries(t.recommendation.scores).map(([k,v])=>k+' '+v+'/5').join(' / '))+'">関心スコア '+Object.values(t.recommendation.scores).reduce((a,b)=>a+b,0)+'/'+(Object.keys(t.recommendation.scores).length*5)+'</span>':'')+'</div></div></div>';
-      if(collisions.length)html+='<div class="warning">重複：'+collisions.map(x=>esc(x.id)+' '+C.overlaps(t,x,engine)+'分').join(' / ')+'</div>';
-      if(t.source?.status!=='verified')html+='<div class="warning">要確認：原本と照合してください（'+esc(t.source?.status||'出典未確認')+'）</div>';
-      if(openId===t.id)html+=panel(t);html+='</article>';previous=t;
+      if(collisions.length)html+='<div class="warning">重複：'+collisions.map(x=>esc(x.id)+' '+clash(t,x)+'分').join(' / ')+'</div>';
+      if(t.source?.status!=='verified')html+=reviewMark(t);
+      html+=openId===t.id?panel(t):abstractDetails(t);html+='</article>';previous=t;
     }
     if(!rows.length)html+='<div class="empty">条件に合う演題はありません</div>';
     if(rows.length>limit)html+=button('more','さらに60件表示');$('#content').innerHTML=html;
   }
+  // Posters in one poster session share the whole slot and are visited freely, so they do not clash with each other.
+  function clash(a,b){return a.presentationType==='poster'&&b.presentationType==='poster'&&a.sessionId===b.sessionId?0:C.overlaps(a,b,engine)}
+  // AI poster ranking from schedule.flexibleBlocks. Adding to the plan is always the user's own click.
+  function posterPlanHTML(){
+    const blocks=(ANALYSIS.schedule?.flexibleBlocks||[]).filter(b=>(day==='all'||b.date===day)&&(b.priorityIds?.length||b.additionalIds?.length));
+    if(!blocks.length)return '';
+    return '<details class="goals poster-plan" open><summary>ポスター選定：AIの優先順位案（自分の聴講予定とは別）</summary><p class="meta">順位はAIの提案です。行ってみたいポスターを「✓ 聴講予定」に追加すると、下の一覧に自分の予定として表示されます。</p>'+blocks.map(b=>{
+      const ids=[...(b.priorityIds||[]).map(id=>[id,'優先']),...(b.additionalIds||[]).map(id=>[id,'時間があれば'])].filter(([id])=>talkMap.has(id));
+      const planned=DATA.talks.filter(t=>t.sessionId===(b.sessionId||talkMap.get(ids[0]?.[0])?.sessionId)&&flag('planned',t.id)).length;
+      return '<div class="poster-block"><h3>'+esc(b.date+' '+b.start+'–'+b.end+' '+b.title)+'</h3><p class="meta">'+esc(b.note||'')+' / この枠で聴講予定のポスター：'+planned+'件</p><ol class="poster-rank">'+ids.map(([id,label])=>{const t=talkMap.get(id),p=prepMap.get(id);return '<li><div><span class="code">'+esc(id)+'</span> <span class="badge">'+label+'</span>'+(p?.priorityLabel?'<span class="badge">'+esc(p.priorityLabel)+'</span>':'')+(flag('attention',id)?'<span class="badge">★ 注目</span>':'')+'</div><div>'+esc(t.title)+'</div>'+(p?.summary?'<div class="meta">'+esc(p.summary)+'</div>':'')+abstractDetails(t)+'<div class="actions">'+button('flag','✓ 聴講予定',id,'data-kind="planned" aria-pressed="'+!!flag('planned',id)+'"')+button('open','要旨・メモを開く',id)+'</div></li>'}).join('')+'</ol></div>'}).join('')+'</details>';
+  }
+  // Unverified sources get a quiet per-card mark; the explanation is shown once above the list.
+  function reviewMark(t){const src=t.source||{},label=(src.status==='inferred'?'推定値を含む':'原本未照合')+(src.timeStatus==='verified'?' · 時刻は照合済み':'');return '<div class="meta review-mark" title="'+esc((src.reviewNotes||[]).join(' / ')||src.status||'出典未確認')+'">'+label+'</div>'}
   function panel(t){
     const title=get('focus',t.id,baseline(t,'focus')),q=get('question',t.id,baseline(t,'question'));
     const rec=recMap.get(t.id);const reasons=rec?.reasons?'<div class="meta">AI推薦理由：'+esc(Object.entries(rec.reasons).filter(([,v])=>v).map(([k,v])=>({direct:'直接関連',method:'方法論',career:'キャリア'})[k]+': '+v).join(' / '))+'</div>':'';
-    return flags(t)+reasons+'<div class="actions">'+pdfLink(t.source?.pdfPage,'要旨PDF p.'+t.source?.pdfPage)+(t.source?.printedPage?' / 冊子 '+esc(t.source.printedPage):'')+button('session','このセッションの全演題',t.id)+button('maps','会場図',t.roomId)+'</div><div class="actions">'+button('edit-time','開始・終了時刻を編集',t.id)+'<label>優先度 <select data-tier="'+esc(t.id)+'">'+['S','A','B','C'].map(k=>'<option '+(get('tier',t.id,baseline(t,'tier')||'B')===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label></div><div class="field-body"><b>注目ポイント</b> '+button('edit-focus','編集',t.id)+'<div class="focus">'+esc(title||'未入力')+'</div></div><div class="field-body"><b>質問案</b> '+button('edit-question','編集',t.id)+'<div class="focus">'+esc(q||'未入力')+'</div></div><details><summary>要旨全文を開く / 閉じる</summary><p class="abstract">'+esc(t.abstract||'本文未収録。原本PDFを確認してください。')+'</p></details><div class="actions">'+button('prep','3分予習をコピー',t.id)+button('post','発表後整理をコピー',t.id)+'</div><div>'+noteList(t.id).map(noteHTML).join('')+'</div>'+noteForm(t.id);
+    return flags(t)+reasons+(prepMap.has(t.id)?'<details open><summary>短い予習</summary>'+prepBody(prepMap.get(t.id),t)+'</details>':'')+'<div class="actions">'+pdfLink(t.source?.pdfPage,'要旨PDF p.'+t.source?.pdfPage)+(t.source?.printedPage?' / 冊子 '+esc(t.source.printedPage):'')+button('session','このセッションの全演題',t.id)+button('maps','会場図',t.roomId)+'</div><div class="actions">'+button('edit-time','開始・終了時刻を編集',t.id)+'<label>優先度 <select data-tier="'+esc(t.id)+'">'+['S','A','B','C'].map(k=>'<option '+(get('tier',t.id,baseline(t,'tier')||'B')===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label></div><div class="field-body"><b>注目ポイント</b> '+button('edit-focus','編集',t.id)+'<div class="focus">'+esc(title||'未入力')+'</div></div><div class="field-body"><b>質問案</b> '+button('edit-question','編集',t.id)+'<div class="focus">'+esc(q||'未入力')+'</div></div>'+abstractDetails(t,'要旨全文を開く / 閉じる')+'<div class="actions">'+button('prep','3分予習をコピー',t.id)+button('post','発表後整理をコピー',t.id)+'</div><div>'+noteList(t.id).map(noteHTML).join('')+'</div>'+noteForm(t.id);
   }
-  function noteHTML(n){return '<div class="note '+(n.conflict?'conflict':'')+'">'+(n.conflict?'<span class="badge">競合版・内容を確認</span>':'')+(n.tag?'<span class="badge">'+esc(n.tag)+'</span>':'')+(n.kind==='free'?'<div class="free-title">'+esc(n.title||'無題')+'</div><div class="meta">'+esc(n.date)+'</div>':'')+'<div>'+esc(n.text)+'</div><div class="actions">'+button('edit-note','編集',n.id)+button('delete-note','削除',n.id)+'</div></div>'}
-  function tagOptions(value){const tags=TAGS.includes(value)?TAGS:[...TAGS,value];return tags.map(t=>'<option value="'+esc(t)+'" '+(t===value?'selected':'')+'>'+esc(t||'タグなし')+'</option>').join('')}
-  function noteForm(id){const draft=drafts[id]||{};return '<form data-form="new-note" data-id="'+esc(id)+'"><label>聴きながらのメモ <select name="tag">'+tagOptions(draft.tag||'')+'</select></label><textarea name="text" placeholder="タグなしでそのまま書けます">'+esc(draft.text||'')+'</textarea><button class="primary">メモを追加</button></form>'}
-  function renderFree(){const d=drafts.free||{};$('#content').innerHTML='<h2>自由メモ</h2><form data-form="free"><label>タイトル<input name="title" value="'+esc(d.title||'')+'"></label><label>日付<select name="date">'+CONF.dates.map(x=>'<option '+((d.date||day)===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>タグ<select name="tag">'+tagOptions(d.tag||'')+'</select></label><textarea name="text" placeholder="演題に紐づかないメモ">'+esc(d.text||'')+'</textarea><button class="primary">自由メモを保存</button></form>'+allNotes().filter(n=>n.kind==='free').map(noteHTML).join('')}
+  function noteHTML(n){return '<div class="note '+(n.conflict?'conflict':'')+'">'+(n.conflict?'<span class="badge">競合版・内容を確認</span>':'')+(n.tag?'<span class="badge">'+esc(n.tag)+'</span>':'')+(n.kind==='free'?'<div class="free-title">'+esc(n.title||'無題')+'</div><div class="meta">'+esc(n.date||'日付なし')+'</div>':'')+noteBody(n.text)+'<div class="actions">'+button('edit-note','編集',n.id)+button('delete-note','削除',n.id)+'</div></div>'}
+  function noteBody(text){const parts=sections(text);if(!parts.some(p=>p.tag))return '<div>'+esc(text)+'</div>';return parts.map(p=>'<div class="note-section">'+(p.tag?'<span class="badge">'+esc(p.tag)+'</span>':'')+'<div>'+esc(p.body)+'</div></div>').join('')}
+  // Stored as the existing prompt register so saved JSON stays readable by older builds.
+  function noteTemplate(){return get('prompt','noteTemplate',DEFAULT_NOTE_TEMPLATE)}
+  function tagTools(){return '<div class="actions tag-tools">'+button('insert-template','テンプレート')+tagList().map(t=>button('insert-tag','【'+esc(t)+'】','','data-tag="'+esc(t)+'"')).join('')+button('add-tag','＋タグ')+'</div>'}
+  const NOTE_HINT='上のボタンで【目的】などの見出しを挿入（#目的 でも可）。1つのメモ内をタグ分けできます。Ctrl/⌘+Enterで保存';
+  function noteForm(id){const draft=drafts[id]||{};return '<form data-form="new-note" data-id="'+esc(id)+'"><label>聴きながらのメモ</label>'+tagTools()+'<textarea name="text" placeholder="タグなしでそのまま書けます。'+NOTE_HINT+'">'+esc(draft.text||'')+'</textarea><button class="primary">メモを追加</button></form>'}
+  function renderFree(){const d=drafts.free||{};$('#content').innerHTML='<h2>自由メモ</h2><form data-form="free"><label>タイトル<input name="title" value="'+esc(d.title||'')+'"></label><label>日付<select name="date"><option value="">選択なし</option>'+CONF.dates.map(x=>'<option '+((d.date??'')===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>メモ</label>'+tagTools()+'<textarea name="text" placeholder="演題に紐づかないメモ。'+NOTE_HINT+'">'+esc(d.text||'')+'</textarea><button class="primary">自由メモを保存</button></form>'+allNotes().filter(n=>n.kind==='free').map(noteHTML).join('')}
   function prompt(k){return get('prompt',k,DEFAULT_PROMPTS[k])}
+  // Dashboard: the user's own purpose and progress. Counts come from user state, never from AI proposals.
+  const EXPORT_KEY='cn.lastExport.'+CONF.id,FOLLOW_GROUPS=[['要フォロー',['要フォロー']],['疑問・質問',['疑問','Q&A']]];
+  function followItems(tags){const out=[],seen=new Set();for(const n of allNotes()){const parts=sections(n.text),hits=parts.filter(p=>tags.includes(p.tag)).map(p=>p.body);if(tags.includes(n.tag)&&!parts.some(p=>p.tag))hits.push(n.text.trim());for(const body of hits){const key=n.noteId+'\u0000'+body;if(body&&!seen.has(key)){seen.add(key);out.push({n,body})}}}return out.reverse()}
+  function followHTML(item){const t=talkMap.get(item.n.talkId),label=t?t.id+' '+t.title:(item.n.title||'自由メモ');const body=item.body.length>140?item.body.slice(0,140)+'…':item.body;return '<li><div class="meta">'+esc(label)+'</div><div class="follow-body">'+esc(body)+'</div>'+(t?button('open','開く',t.id):'<button data-view="free">自由メモへ</button>')+'</li>'}
+  function upcomingPlans(){const n=now();return DATA.talks.filter(t=>flag('planned',t.id)&&(t.date>n.date||t.date===n.date&&(C.minute(end(t))??C.minute(start(t))??0)>n.minute)).sort(sortTalks).slice(0,5)}
+  function lastExportHTML(){let at='';try{at=localStorage.getItem(EXPORT_KEY)||''}catch(e){}const d=at?new Date(at):null;
+    if(!d||isNaN(d))return '<p class="warning">この端末ではまだJSONを書き出していません。メモと選択のバックアップにJSONを書き出してください。</p>';
+    const p=n=>String(n).padStart(2,'0'),label=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+    return '<p class="'+(Date.now()-d>864e5?'warning':'meta')+'">この端末の最終JSON書き出し：'+esc(label)+'</p>'}
+  function renderDashboard(){
+    const n=now(),dayIndex=CONF.dates.indexOf(n.date),notes=allNotes(),count=k=>DATA.talks.filter(t=>flag(k,t.id)).length;
+    const planned=DATA.talks.filter(t=>flag('planned',t.id)),read=prepCards.filter(p=>get('preparation',p.presentationId,'unread')!=='unread').length;
+    const goals=INTEREST.goals||CONF.goals||[],purpose=get('goal','purpose','');
+    const tiles=[...(prepCards.length?[['予習',read+' / '+prepCards.length]]:[]),['聴講予定',planned.length+'件'+(hasTypes?'（ポスター '+planned.filter(t=>t.presentationType==='poster').length+'）':'')],['聴講済み',count('done')+'件'],['★ 注目',count('attention')+'件'],['メモ','講演 '+notes.filter(x=>x.kind==='talk').length+' / 自由 '+notes.filter(x=>x.kind==='free').length]];
+    const next=upcomingPlans();
+    let html='<section class="prep-intro"><div class="eyebrow">DASHBOARD</div><h2>'+esc(n.date)+(dayIndex>=0?' · 会期'+(dayIndex+1)+'日目':'')+'</h2><div class="dash-tiles">'+tiles.map(([k,v])=>'<div class="tile"><div class="meta">'+esc(k)+'</div><b>'+esc(v)+'</b></div>').join('')+'</div></section>';
+    html+='<article class="card"><h3>参加目的</h3><textarea data-goal="purpose" placeholder="この学会で得たいこと、会いたい人、持ち帰りたいことなど">'+esc(purpose)+'</textarea>'+(goals.length&&!purpose?'<div class="actions">'+button('purpose-draft','登録済みの目標から下書き')+'</div>':'')+'</article>';
+    if(goals.length)html+='<article class="card"><h3>目標の進捗</h3>'+goals.map((g,i)=>'<label>'+esc(g)+' <input class="inline-field" type="number" min="0" data-goal="'+i+'" value="'+esc(get('goal',String(i),'0'))+'" aria-label="目標の進捗"></label>').join('')+'</article>';
+    html+='<article class="card"><h3>次の聴講予定</h3>'+(next.length?next.map(t=>'<div class="session-row">'+esc(t.date.slice(5)+' '+range(t))+' '+button('open',esc(t.id+' '+t.title),t.id)+'</div>').join(''):'<p class="meta">これからの聴講予定はありません。「聴講予定」で追加できます。</p>')+'<div class="actions"><button data-view="schedule">聴講予定を開く</button>'+button('now','今の発表へ')+'</div></article>';
+    html+=FOLLOW_GROUPS.map(([label,tags])=>{const items=followItems(tags);return '<article class="card"><h3>'+esc(label)+'（'+items.length+'）</h3>'+(items.length?'<ul class="follow-list">'+items.slice(0,20).map(followHTML).join('')+'</ul>'+(items.length>20?'<p class="meta">新しい20件を表示</p>':''):'<p class="meta">メモ内の【'+esc(tags.join('】【'))+'】の見出しがここに集まります。</p>')+'</article>'}).join('');
+    html+='<article class="card"><h3>バックアップ</h3>'+lastExportHTML()+'<div class="actions">'+button('json','JSONを書き出し')+button('markdown','Markdown保存')+'</div></article>';
+    $('#content').innerHTML=html;
+  }
+  function renderSettings(){
+    $('#content').innerHTML='<h2>設定</h2>'+'<article class="card"><h3>メモのテンプレート</h3><p class="meta">メモ欄の「テンプレート」で挿入される見出しです。【見出し】で始まる行が1つのメモ内の区切りになり、空の見出しは保存時に省きます。</p><textarea data-note-template="1">'+esc(noteTemplate())+'</textarea><div class="actions">'+button('template-reset','既定に戻す')+'</div><h3>タグボタン</h3><p class="meta">1行に1つ。メモ欄の「＋タグ」でも追加できます。並び順がボタンの順になります。</p><textarea data-note-tags="1">'+esc(tagList().join('\n'))+'</textarea><div class="actions">'+button('tags-reset','タグを既定に戻す')+'</div></article>';
+  }
   function renderAI(){
     $('#content').innerHTML='<h2>AI連携</h2><p>編集した文面が各演題のコピーボタンに反映されます。「デフォルトに設定」で戻り先を保存できます。</p>'+Object.entries({prep:'3分予習',post:'発表後整理',day:'日報',final:'学会後整理'}).map(([k,label])=>'<article class="card"><h3>'+label+'</h3><textarea data-prompt="'+k+'">'+esc(prompt(k))+'</textarea><div class="actions">'+button('prompt-default','デフォルトに設定',k)+button('prompt-reset','デフォルトに戻す',k)+button('prompt-copy','コピー',k)+'</div></article>').join('')+'<details><summary>差し込みタグ</summary><p>{{演題番号}} {{演題名}} {{日時}} {{会場}} {{著者一覧}} {{研究関心}} {{要旨ページ}} {{要旨本文}} {{注目ポイント}} {{質問案}} {{ラフメモ}} / 日報：{{日付}} {{メモ}} / 学会後：{{全メモ}}</p></details>';
   }
   function values(t){return {'演題番号':t.id,'演題名':t.title,'日時':t.date+' '+range(t),'会場':room(t),'著者一覧':t.authors.map(a=>(a.presenting?'○':'')+a.name+(a.affiliation?'（'+a.affiliation+'）':'')).join('、'),'研究関心':INTEREST.profile||CONF.profile||'','要旨ページ':t.source?.pdfPage?'PDF p.'+t.source.pdfPage:'未確認','要旨本文':t.abstract||'本文未収録','注目ポイント':get('focus',t.id,baseline(t,'focus')),'質問案':get('question',t.id,baseline(t,'question')),'ラフメモ':noteList(t.id).map(n=>(n.tag?'['+n.tag+'] ':'')+n.text).join('\n\n')}}
-  async function copy(text){try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.append(ta);ta.select();if(!document.execCommand('copy')){ta.remove();toast('コピーできません。JSONまたはMarkdownで保存してください');return}ta.remove()}toast('コピーしました')}
+  // The Clipboard API exists only in secure contexts; pages handed over by mobile apps (content://) are not.
+  // Fall back to a selectable hidden field (mobile needs setSelectionRange), then to a dialog for manual copying.
+  function execCopy(text){const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';document.body.append(ta);let ok=false;try{ta.focus?.();ta.select();ta.setSelectionRange?.(0,text.length);ok=document.execCommand('copy')}catch(e){}ta.remove();return ok}
+  async function copy(text){
+    if(window.isSecureContext!==false&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);toast('コピーしました');return}catch(e){}}
+    if(execCopy(text)){toast('コピーしました');return}
+    showDialog('コピー用テキスト','<p class="meta">この開き方では自動でコピーできませんでした。下の欄を長押しして「すべて選択」→「コピー」してください。</p><textarea readonly class="copy-fallback">'+esc(text)+'</textarea>');
+  }
   function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
+  // Local time in file names so the newest export sorts last and is easy to spot.
+  function fileStamp(d=new Date()){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+  function markExport(){try{localStorage.setItem(EXPORT_KEY,new Date().toISOString())}catch(e){}if(view==='dashboard')render()}
   function payload(){return {exportedAt:new Date().toISOString(),state:engine.state}}
-  async function exportJSON(share=false){const text=JSON.stringify(payload(),null,2),name='cn-state.'+CONF.id+'.mobile-'+C.uid()+'.json';
-    if(share&&typeof File!=='undefined'&&navigator.canShare){const file=new File([text],name,{type:'application/json'});if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'学会メモJSON'});return}catch(e){if(e.name==='AbortError')return}}}
-    download(name,text,'application/json');toast('JSONを保存しました。OneDriveの受け渡しフォルダへ移動してください');
+  async function exportJSON(share=false){const text=JSON.stringify(payload(),null,2),name='cn-state.'+CONF.id+'.'+fileStamp()+'.export-'+C.uid().slice(0,6)+'.json';
+    if(share&&typeof File!=='undefined'&&navigator.canShare){const file=new File([text],name,{type:'application/json'});if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'学会メモJSON'});markExport();return}catch(e){if(e.name==='AbortError')return}}}
+    download(name,text,'application/json');markExport();toast('JSONを保存しました。OneDriveの受け渡しフォルダへ移動してください');
   }
   function editingActive(){return !!editing||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)}
   async function readJSON(file){if(file.size>MAX_BYTES)throw Error('JSONは20MB以内にしてください');const raw=await file.text(),p=JSON.parse(raw);C.validateState(p.state||p,CONF.id);return {p,raw}}
@@ -106,12 +279,12 @@
   }
   function showSession(id){const t=talkMap.get(id),s=sessionMap.get(t.sessionId);showDialog(s.title+' / '+s.date+' '+s.start+'–'+(s.end||'未確認'),'<p>'+esc(room(t))+' '+pdfLink(s.source?.pdfPage,'公式プログラムPDF')+'</p>'+button('scope','この枠の全演題',s.id)+DATA.talks.filter(x=>x.sessionId===s.id).sort(sortTalks).map(x=>'<div class="session-row '+(current(x)?'current':'')+'">'+esc(range(x))+' '+button('session-talk',esc(x.id+' '+x.title),x.id)+'</div>').join(''))}
   function showAssets(roomId=''){const r=roomMap.get(roomId);let list=DATA.assets||[];if(r?.mapId)list=[...list.filter(a=>a.id===r.mapId),...list.filter(a=>a.id!==r.mapId)];showDialog('会場図・タイムテーブル',list.length?list.map(a=>'<details '+(r?.mapId===a.id?'open':'')+'><summary>'+esc(a.label)+'</summary>'+pdfLink(a.source?.pdfPage,'PDFで開く')+(a.image?'<p><img class="asset" loading="lazy" decoding="async" src="'+esc(a.image)+'" alt="'+esc(a.label)+'"></p>':'<p>画像未収録。原本PDFを確認してください。</p>')+'</details>').join(''):'<p>会場図・タイムテーブルは未収録です。</p>')}
-  function openTalk(id){if(openId===id){openId='';render();return}const t=talkMap.get(id);if(!t)return;day=t.date;openId=id;forcedId=id;if(!['talks','schedule'].includes(view))view='talks';if(session&&session!==t.sessionId)session='';render();requestAnimationFrame(()=>document.querySelector('[data-talk="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start',behavior:'smooth'}))}
+  function openTalk(id){if(openId===id){openId='';render();return}const t=talkMap.get(id);if(!t)return;if(day!=='all')day=t.date;if(ptype!=='all'&&t.presentationType!==ptype)ptype='all';openId=id;forcedId=id;if(!['talks','schedule'].includes(view))view='talks';if(session&&session!==t.sessionId)session='';render();requestAnimationFrame(()=>document.querySelector('[data-talk="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start',behavior:'smooth'}))}
   function showNow(){const n=now();showDialog('進行中・次の発表 / '+n.date+' '+n.time,'<div class="tools"><select id="nowBookmark"><option value="all">全演題</option><option value="recommended">AIおすすめ</option><option value="attention">注目</option><option value="planned">聴講予定</option><option value="either">注目 または 聴講予定</option></select><select id="nowRoom"><option value="">全会場</option>'+DATA.rooms.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')+'</select>'+button('now-refresh','更新')+'</div><div id="nowRows"></div>');renderNow()}
   function renderNow(){const n=now(),k=$('#nowBookmark').value,r=$('#nowRoom').value;let rows=DATA.talks.filter(t=>t.date===n.date&&(!r||t.roomId===r)&&match(t,k)&&current(t,n));let label='進行中';if(!rows.length){label='今後の発表';rows=DATA.talks.filter(t=>t.date===n.date&&(!r||t.roomId===r)&&match(t,k)&&C.minute(start(t))>=n.minute).sort(sortTalks).slice(0,25)}$('#nowRows').innerHTML='<h3>'+label+'</h3>'+(rows.length?rows.map(t=>'<div class="session-row">'+esc(range(t)+' '+room(t))+' '+button('now-open',esc(t.id+' '+t.title),t.id)+button('session','このセッション',t.id)+'</div>').join(''):'<p>条件に合う発表はありません。学会日程：'+esc(CONF.dates.join('、'))+'</p>')}
   function showEdit(type,id){editing={type,id};let html='';const t=talkMap.get(id),n=engine.state.operations[id];
     if(type==='time')html='<div class="form-grid"><label>開始<input name="start" type="time" required value="'+esc(start(t))+'"></label><label>終了（未確認なら空欄）<input name="end" type="time" value="'+esc(end(t))+'"></label></div>';
-    else if(type==='note')html=(n.kind==='free'?'<label>タイトル<input name="title" value="'+esc(n.title)+'"></label>':'')+'<label>タグ<select name="tag">'+tagOptions(n.tag)+'</select></label><textarea name="text" required>'+esc(n.text)+'</textarea>';
+    else if(type==='note')html=(n.kind==='free'?'<label>タイトル<input name="title" value="'+esc(n.title)+'"></label>':'')+tagTools()+'<textarea name="text" required>'+esc(n.tag?'【'+n.tag+'】\n'+n.text:n.text)+'</textarea>';
     else html='<textarea name="text">'+esc(get(type,id,baseline(t,type)))+'</textarea>';
     const draftKey='edit:'+type+':'+id;const draft=drafts[draftKey];
     showDialog(({time:'発表時刻',note:'コメント・タグ',focus:'注目ポイント',question:'質問案'})[type]+'を編集','<form data-form="edit">'+html+'<div class="actions"><button class="primary">保存</button>'+button('cancel-edit','キャンセル')+'</div></form>');
@@ -140,9 +313,12 @@
     if(a==='adopt-plan'){
       if(planItems.some(p=>{const talk=talkMap.get(p.presentationId);return p.kind==='talk'&&talk&&((p.start&&p.start!==talk.start)||(p.end&&p.end!==talk.end))})){toast('途中入退室を含む案は一括採用に未対応です。案を確認して個別に登録してください');return}
       if(!confirm('AIの予定案を追加しますか？ 既に登録・解除した演題の状態は上書きしません。'))return;
-      let added=0;for(const p of planItems)if(p.kind==='talk'&&talkMap.has(p.presentationId)&&!Object.hasOwn(engine.state.registers,'planned:'+p.presentationId)){engine.set('planned',p.presentationId,true);added++}
+      let added=0;for(const p of planItems)for(const pid of p.kind==='talk'?[p.presentationId]:(p.presentationIds||[]))if(talkMap.has(pid)&&!Object.hasOwn(engine.state.registers,'planned:'+pid)){engine.set('planned',pid,true);added++}
       localSave();render();toast(added+'件を追加しました。既存の予定・解除履歴は維持しました');
     }
+    else if(a==='prep-scope'){prepScope=id;render()}
+    else if(a==='prep-unread'){prepUnread=!prepUnread;render()}
+    else if(a==='contact-note'){const person=contacts().find(p=>p.id===id);if(!person)return;if(drafts.free?.text||drafts.free?.title){toast('入力途中の自由メモがあります。先に保存してください')}else{drafts.free={title:person.name+'さんとの会話',date:'',text:'【要フォロー】\n'};saveDrafts()}view='free';render()}
     else if(a==='open')openTalk(id);
     else if(a==='flag'){const k=b.dataset.kind,v=!flag(k,id);update(k,id,v);if(v&&k==='done')update('missed',id,false);if(v&&k==='missed')update('done',id,false);render()}
     else if(a==='more'){limit+=60;render()}
@@ -161,33 +337,52 @@
     else if(a==='prep'||a==='post')copy(C.interpolate(prompt(a==='prep'?'prep':'post'),values(t)));
     else if(a==='prompt-default'){update('defaultPrompt',id,prompt(id));toast('現在の文面をデフォルトに設定しました')}
     else if(a==='prompt-reset'){update('prompt',id,get('defaultPrompt',id,DEFAULT_PROMPTS[id]));render()}
-    else if(a==='prompt-copy'){const vals={'日付':day,'メモ':C.markdown(DATA,engine,day),'全メモ':C.markdown(DATA,engine)};copy(C.interpolate(prompt(id),vals))}
-    else if(a==='markdown')download(CONF.id+'-notes.md',C.markdown(DATA,engine),'text/markdown;charset=utf-8');
+    else if(a==='insert-tag'||a==='insert-template'){const ta=b.closest?.('form')?.querySelector('textarea');if(ta)insertText(ta,a==='insert-template'?noteTemplate():'【'+b.dataset.tag+'】')}
+    else if(a==='add-tag'){const name=cleanTag(window.prompt?.('追加するタグ名（20字以内）'));if(!name)return;if(!tagList().includes(name))update('prompt','noteTags',[...tagList(),name].join('\n'));const ta=b.closest?.('form')?.querySelector('textarea');if(ta)insertText(ta,'【'+name+'】');document.querySelectorAll('.tag-tools').forEach(el=>el.outerHTML=tagTools());toast('タグ「'+name+'」を追加しました')}
+    else if(a==='tags-reset'){update('prompt','noteTags','');render()}
+    else if(a==='purpose-draft'){update('goal','purpose',(INTEREST.goals||CONF.goals||[]).map(g=>'・'+g).join('\n'));render()}
+    else if(a==='add-person')showPersonForm();
+    else if(a==='edit-person')showPersonForm(id);
+    else if(a==='delete-person'){const person=contacts().find(p=>p.id===id);if(person&&confirm(person.name+'さんを交流候補から削除しますか？'+(person.source==='ai'?'\n（AI候補は「削除したAI候補」から元に戻せます）':'')))update('prompt','contact.'+id,JSON.stringify({deleted:true}));render()}
+    else if(a==='restore-person'){update('prompt','contact.'+id,'');render()}
+    else if(a==='template-reset'){update('prompt','noteTemplate',DEFAULT_NOTE_TEMPLATE);render()}
+    else if(a==='prompt-copy'){const vals={'日付':day==='all'?'全日程':day,'メモ':C.markdown(DATA,engine,day),'全メモ':C.markdown(DATA,engine)};copy(C.interpolate(prompt(id),vals))}
+    else if(a==='markdown')download(CONF.id+'-notes-'+fileStamp()+'.md',C.markdown(DATA,engine),'text/markdown;charset=utf-8');
     else if(a==='json')await exportJSON();else if(a==='share-json')await exportJSON(true);
     else if(a==='now')showNow();else if(a==='now-refresh')renderNow();else if(a==='now-open'){$('#dialog').close();openId='';openTalk(id)}
     else if(a==='connect')await connect();else if(a==='cycle')await cycle(true);else if(a==='disconnect')await disconnect();else if(a==='resume'){try{if(await remembered.requestPermission({mode:'readwrite'})==='granted')await beginFolder(remembered)}catch(err){toast(err.message)}}
   });
   document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;view=b.dataset.view;forcedId='';limit=60;render()});
-  document.addEventListener('submit',e=>{
-    const f=e.target;if(!f.dataset.form)return;e.preventDefault();const vals=Object.fromEntries(new FormData(f));
+  document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();submitForm(f)});
+  // Ctrl/Cmd+Enter saves the form being typed in (not while an IME is composing).
+  document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!(e.ctrlKey||e.metaKey)||e.isComposing)return;const f=e.target.closest?.('form[data-form]');if(!f)return;e.preventDefault();submitForm(f)});
+  function submitForm(f){
+    const vals=Object.fromEntries(new FormData(f));if(typeof vals.text==='string'&&(['new-note','free'].includes(f.dataset.form)||f.dataset.form==='edit'&&editing?.type==='note'))vals.text=normalizeNote(vals.text);
+    if(f.dataset.form==='person'){savePerson(f.dataset.id||'',vals);return}
     if(['new-note','free'].includes(f.dataset.form)){if(!vals.text?.trim())return;const id=f.dataset.id;engine.note({kind:id?'talk':'free',talkId:id||'',date:id?talkMap.get(id).date:vals.date,title:vals.title||'',text:vals.text,tag:vals.tag});delete drafts[id||'free'];saveDrafts();localSave();render()}
     else if(f.dataset.form==='edit'&&editing){const {type,id}=editing;
       if(type==='time'){if(C.minute(vals.start)===null||(vals.end&&C.minute(vals.end)<=C.minute(vals.start))){toast('終了時刻は開始より後にしてください');return}update('start',id,vals.start);update('end',id,vals.end)}
-      else if(type==='note'){const old=engine.state.operations[id];engine.note({...old,...vals,deleted:false},[old.id]);localSave()}
+      else if(type==='note'){const old=engine.state.operations[id];engine.note({...old,...vals,tag:'',deleted:false},[old.id]);localSave()}
       else update(type,id,vals.text);
       delete drafts['edit:'+type+':'+id];saveDrafts();editing=null;$('#dialog').close();render();toast('更新しました');
     }
-  });
+  }
+  // Inserts at the cursor on its own line; for a template the cursor lands under the first heading.
+  function insertText(ta,text){const s=ta.selectionStart??ta.value.length,end=ta.selectionEnd??s,before=ta.value.slice(0,s),lead=before&&!before.endsWith('\n')?'\n':'';ta.value=before+lead+text+ta.value.slice(end);const nl=text.indexOf('\n'),pos=(before+lead).length+(nl>=0?nl+1:text.length);ta.focus?.();ta.setSelectionRange?.(pos,pos);grow(ta);captureDraft(ta)}
   function captureDraft(target){const f=target.closest('form');if(!f)return;const vals=Object.fromEntries(new FormData(f));if(f.dataset.form==='edit'&&editing)drafts['edit:'+editing.type+':'+editing.id]=vals;else if(f.dataset.form==='new-note')drafts[f.dataset.id]=vals;else if(f.dataset.form==='free')drafts.free=vals;saveDrafts()}
-  document.addEventListener('input',e=>{grow(e.target);captureDraft(e.target);if(e.target.id==='search'){query=e.target.value.trim().toLowerCase();clearTimeout(searchTimer);searchTimer=setTimeout(()=>{limit=60;renderTalks();growAll()},180)}if(e.target.dataset.prompt){update('prompt',e.target.dataset.prompt,e.target.value)}if(e.target.dataset.goal)update('goal',e.target.dataset.goal,e.target.value)});
-  document.addEventListener('change',e=>{captureDraft(e.target);if(e.target.id==='date'){day=e.target.value;session='';openId='';forcedId='';limit=60;render()}else if(e.target.id==='bookmark'){bookmark=e.target.value;forcedId='';render()}else if(e.target.id==='session'){session=e.target.value;forcedId='';limit=60;render()}else if(e.target.dataset.tier){update('tier',e.target.dataset.tier,e.target.value);render()}else if(e.target.id==='importJSON'){importJSON([...e.target.files]);e.target.value=''}else if(e.target.id==='selectPDF'){const file=e.target.files[0];if(!file)return;if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(file);const page=e.target.dataset.page;showDialog('原本PDF','<p><a href="'+esc(pdfURL)+'#page='+page+'" target="_blank" rel="noopener">選択したPDFの '+page+' ページを開く</a></p>')}else if(['nowRoom','nowBookmark'].includes(e.target.id))renderNow()});
+  document.addEventListener('input',e=>{grow(e.target);captureDraft(e.target);if(e.target.id==='search'){query=e.target.value.trim().toLowerCase();clearTimeout(searchTimer);searchTimer=setTimeout(()=>{limit=60;renderTalks();growAll()},180)}if(e.target.dataset.prompt){update('prompt',e.target.dataset.prompt,e.target.value)}if(e.target.dataset.goal)update('goal',e.target.dataset.goal,e.target.value);if(e.target.dataset.noteTemplate)update('prompt','noteTemplate',e.target.value);if(e.target.dataset.noteTags)update('prompt','noteTags',e.target.value)});
+  document.addEventListener('change',e=>{captureDraft(e.target);if(e.target.id==='date'){day=e.target.value;session='';openId='';forcedId='';limit=60;render()}else if(e.target.id==='bookmark'){bookmark=e.target.value;forcedId='';render()}else if(e.target.id==='ptype'){ptype=e.target.value;forcedId='';limit=60;render()}else if(e.target.id==='sort'){order=e.target.value;limit=60;render()}else if(e.target.id==='session'){session=e.target.value;forcedId='';limit=60;render()}else if(e.target.dataset.tier){update('tier',e.target.dataset.tier,e.target.value);render()}else if(e.target.id==='importJSON'){importJSON([...e.target.files]);e.target.value=''}else if(e.target.id==='selectPDF'){const file=e.target.files[0];if(!file)return;if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(file);const page=e.target.dataset.page;showDialog('原本PDF','<p><a href="'+esc(pdfURL)+'#page='+page+'" target="_blank" rel="noopener">選択したPDFの '+page+' ページを開く</a></p>')}else if(['nowRoom','nowBookmark'].includes(e.target.id))renderNow()});
+  document.addEventListener('change',e=>{if(e.target.dataset.preparation){update('preparation',e.target.dataset.preparation,e.target.value);render()}else if(e.target.id==='prepDate'){prepDay=e.target.value;render()}});
   $('#dialog').addEventListener('cancel',()=>{editing=null});
   window.addEventListener('resize',navSize);
+  window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(saveUI,300)},{passive:true});
   window.addEventListener('beforeunload',e=>{if(folder&&(dirty||busy)){e.preventDefault();e.returnValue=''}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)cycle()});
   setInterval(()=>{const n=now();$('#clock').textContent=n.time;$('#clock').title=CONF.timezone+' / '+n.date},1000);
   setInterval(()=>{if(!document.hidden&&folder)cycle()},10000);
-  $('#name').textContent=CONF.name;document.title=CONF.name+' · Conference Navigator';$('#subtitle').textContent=CONF.dates.join(' / ')+' · '+DATA.talks.length+'演題 · '+CONF.timezone;$('#clock').textContent=now().time;
-  render();if(!saved)localSave();
+  $('#name').textContent=CONF.name;document.title=CONF.name+' · Conference Navigator';$('#subtitle').textContent=CONF.dates.join(' / ')+' · '+DATA.talks.length+'演題 · '+CONF.timezone+(DATA.build?.builtAt?' · 生成 '+DATA.build.builtAt.slice(0,16).replace('T',' '):'');$('#clock').textContent=now().time;
+  $('[data-view="prepare"]').hidden=!prepCards.length;$('[data-view="networking"]').hidden=false;
+  const restoredScroll=restoreUI();render();if(!saved)localSave();
+  if(restoredScroll)requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo?.(0,restoredScroll)));
   accessDB('get').then(async h=>{if(h&&!folder){remembered=h;if(await h.queryPermission({mode:'readwrite'})==='granted')await beginFolder(h);else if(view==='sync')render()}}).catch(()=>{});
 })();

@@ -48,6 +48,35 @@ AI各入力のschemaVersionは1。kind・dataClass・conferenceId・conferenceDi
 
 `compose` は入力を変更せず、配布用bundle.jsonのanalysisにAI各層をまとめます。データのマスターは元の各JSONです。HTMLはビルドした読み取り用スナップショットを持ちます。再解析・再推薦後も `conference.id` と演題IDが同じなら、保存済みユーザー状態が優先します。
 
+## 予習・交流の任意データ
+
+`recommendations.preparationCards` に演題ID、短い `summary`、`listenFor`、適用範囲 `applicationLimit`、質問 `question`、キーワード `prerequisites`、重点予習の `deepDive` を渡せます。元の要旨は公式入力に残し、AI解説とは分けます。口頭・ポスターの分類は公式演題の `presentationType` を用います。
+
+`recommendations.networking` は `people`、任意の `introduction` と `note` を持ちます。各候補には安定した `id`、氏名・所属・根拠の演題ID、接点・話題・質問を記録します。懇親会等への出席は `attendanceStatus=unknown` を既定として扱い、発表予定から出席を推定しません。
+
+予習の進捗はユーザー状態の `preparation:演題ID` に `unread / overview / deep` を保存します。未読への戻しも新しい操作として同期し、注目・聴講予定・聴講済みを変更しません。
+
+個別時刻が非公表の演題には `source.timeScope=session_start_only` を指定します。予定の `fixed` 枠でそのセッション全体を持ち、任意の `presentationIds` に該当演題を列挙できます。各演題の個別時刻は推定せず、枠の時間を明示します。
+
+`schedule.flexibleBlocks` はポスター等の自由時間、`supplementaryEvents` は終了や移動が未確認の参加予定を補足表示します。これらは `items` の時間重複・移動検証の対象外です。その制約を `note` へ記録し、予定全体を検証済みと報告しないでください。
+
+## 端末内の表示状態と追加の保存キー
+
+次の値はユーザー状態（`conference-navigator-state` v1）の既存レジスター種別を使って保存し、新しい種別を増やしません。旧版のHTMLでも同じJSONを取り込めます（旧版は未対応のキーを無視します）。
+
+|キー|内容|
+|---|---|
+|`goal:purpose`|ダッシュボードの参加目的（文字列）|
+|`prompt:noteTemplate`|メモ欄の「テンプレート」で挿入する見出し|
+|`prompt:noteTags`|タグボタンの一覧（1行1タグ。空なら既定）|
+|`prompt:contact.<id>`|交流候補の本人編集。JSON文字列。AI候補のIDなら上書き、`{"deleted":true}` で非表示、空文字で元のAI候補に戻す。`u-` で始まるIDは本人が追加した候補|
+
+交流候補は人ごとに最後の書き込みが優先されます（メモのような両版保持はしません）。将来専用の種別を設ける場合は保存形式のバージョンを上げて扱ってください。
+
+次の値は端末ごとの表示上の便宜で、ユーザー状態・同期・書き出しJSONには含めません：`localStorage['cn.ui.<学会ID>']`（表示中の画面・絞り込み・並び順・開いていた演題・スクロール位置。URLの `#` にも同じ内容を書く）、`localStorage['cn.lastExport.<学会ID>']`（この端末で最後にJSONを書き出した時刻）。
+
+`build` は埋め込みデータに `build.builtAt`（分単位・タイムゾーン付きの生成時刻）を追加します。入力JSONには書き戻しません。
+
 ## 旧入力の互換
 
 既存のexamples/synthetic/conference.jsonは単一入力版の回帰テスト用です。focus、question、tier、recommendation、profile等を混在させた旧形式は、直接buildする場合だけ互換として残します。新規学会の公式入力へこれらを混ぜるとcomposeが拒否します。旧AI推薦を新しいユーザースターに自動変換しませんが、保存済みのスター・解除履歴は消しません。

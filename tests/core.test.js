@@ -44,3 +44,14 @@ test('AI templates preserve unknown placeholders and escape user content for HTM
 test('JSON object property reordering is not treated as a conflicting operation',()=>{
   const a=device('a'),b=device('b');a.note({talkId:'T001',text:'safe'});send(a,b);const reordered=C.clone(a.state);for(const key of Object.keys(reordered.operations))reordered.operations[key]=Object.fromEntries(Object.entries(reordered.operations[key]).reverse());assert.equal(b.merge(reordered),0);
 });
+test('preparation resets survive old imports without changing stars or plans',()=>{
+  const a=C.engine(C.newState('prep-demo'),'a',()=>100),b=C.engine(C.newState('prep-demo'),'b',()=>100);
+  a.set('preparation','T1','overview');const old=C.clone(a.state);b.merge(old);
+  b.set('preparation','T1','unread');a.merge(b.state);a.merge(old);
+  assert.equal(a.get('preparation','T1'),'unread');
+  assert.equal(a.state.registers['attention:T1'],undefined);
+  assert.equal(a.state.registers['planned:T1'],undefined);
+  assert.throws(()=>a.set('preparation','T1','attended'),/予習状態/);
+  const invalid=C.clone(a.state);invalid.registers['preparation:T1'].value='attended';
+  assert.throws(()=>a.merge(invalid),/予習状態/);
+});

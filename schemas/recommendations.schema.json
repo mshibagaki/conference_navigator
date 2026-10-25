@@ -104,6 +104,123 @@
     "interestDigest": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "preparationCards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "presentationId",
+          "summary",
+          "listenFor"
+        ],
+        "properties": {
+          "presentationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "listenFor": {
+            "type": "string"
+          },
+          "applicationLimit": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "prerequisites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deepDive": {
+            "type": "boolean"
+          },
+          "priorityLabel": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "networking": {
+      "type": "object",
+      "required": [
+        "people"
+      ],
+      "properties": {
+        "introduction": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "affiliation",
+              "presentationIds",
+              "reason",
+              "topic",
+              "question",
+              "opener",
+              "attendanceStatus"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "affiliation": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "topic": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "opener": {
+                "type": "string"
+              },
+              "opportunity": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "presentationIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "attendanceStatus": {
+                "enum": [
+                  "unknown",
+                  "confirmed"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
