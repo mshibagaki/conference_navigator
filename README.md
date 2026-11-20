@@ -87,8 +87,6 @@ python scripts/privacy_check.py --staged --denylist /path/outside/repo/private-p
 - [保存と端末間受け渡し](docs/SYNC.md)
 - [検証方法・残る制約](docs/VALIDATION.md)
 
-この段階ではリポジトリの利用ライセンスを設定していません。外部へ再配布する場合はコードのライセンスと、学会資料の利用条件を別々に確認してください。
-
 ## ライセンス
 
 共通コード・文書・架空のサンプルは [MIT License](LICENSE) です。学会の要旨集・演題・著者などの実資料や、個人用に生成したHTML・メモ・JSONはこのリポジトリに含まれず、ライセンスの対象外です。実資料の利用・再配布は、各学会の規定に従ってください。
