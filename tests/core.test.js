@@ -55,3 +55,31 @@ test('preparation resets survive old imports without changing stars or plans',()
   const invalid=C.clone(a.state);invalid.registers['preparation:T1'].value='attended';
   assert.throws(()=>a.merge(invalid),/予習状態/);
 });
+test('handoff code round-trips selection registers exactly and leaves notes and text out',()=>{
+  let t=1700000000000;const a=C.engine(C.newState('handoff-demo'),'0f0e0d0c-0b0a-4908-8706-050403020100.11111111-2222-4333-8444-555555555555',()=>t+=1234);
+  a.set('attention','T1',true);a.set('planned','P10',true);a.set('planned','P10',false);a.set('done','T2',true);a.set('missed','T3',false);
+  a.set('preparation','T1','deep');a.set('tier','T2','S');a.set('tier','T3','');a.set('focus','T1','long free text');a.set('goal','purpose','x');a.note({talkId:'T1',text:'memo'});
+  const code=C.encodeHandoff(a.state);assert.match(code,/^cn1\.[A-Za-z0-9_-]+$/);
+  const back=C.decodeHandoff('受け取ったコード：\n'+code.slice(0,30)+'\n '+code.slice(30)+'\n',a.state.conferenceId);
+  const picked=Object.fromEntries(Object.entries(a.state.registers).filter(([k])=>C.HANDOFF_FIELDS.includes(k.split(':')[0])));
+  assert.deepEqual(back.registers,picked);assert.deepEqual(back.operations,{});
+  assert.equal(back.registers['focus:T1'],undefined);assert.equal(back.registers['goal:purpose'],undefined);
+  const b=C.engine(C.newState('handoff-demo'),'b');assert.equal(b.merge(back),Object.keys(picked).length);assert.equal(b.merge(back),0);
+  assert.equal(b.get('planned','P10'),false);assert.equal(b.get('tier','T3'),'');
+});
+test('handoff code rejects other conferences, truncation, edits and unknown formats',()=>{
+  const a=C.engine(C.newState('handoff-demo'),'actor-a',()=>5);a.set('planned','T1',true);const code=C.encodeHandoff(a.state);
+  assert.throws(()=>C.decodeHandoff(code,'other-demo'),/この学会のコードではありません/);
+  assert.throws(()=>C.decodeHandoff(code.slice(0,-2),'handoff-demo'),/途中で切れている/);
+  const flipped=code.slice(0,10)+(code[10]==='A'?'B':'A')+code.slice(11);assert.throws(()=>C.decodeHandoff(flipped,'handoff-demo'),/壊れています/);
+  assert.throws(()=>C.decodeHandoff('hello','handoff-demo'),/cn1\./);assert.throws(()=>C.decodeHandoff('',''),/cn1\./);
+  const empty=C.encodeHandoff(C.newState('handoff-demo'));assert.deepEqual(C.decodeHandoff(empty,'handoff-demo').registers,{});
+});
+test('handoff preview applies only newer operations, so a later change on the receiver survives',()=>{
+  let t=100;const a=C.engine(C.newState('handoff-demo'),'a',()=>t),b=C.engine(C.newState('handoff-demo'),'b',()=>t);
+  a.set('planned','T1',true);a.set('attention','T2',true);b.merge(C.decodeHandoff(C.encodeHandoff(a.state),'handoff-demo'));
+  t=200;b.set('planned','T1',false);t=300;a.set('attention','T2',false);a.set('preparation','T3','overview');
+  const incoming=C.decodeHandoff(C.encodeHandoff(a.state),'handoff-demo'),p=C.previewHandoff(b.state,incoming);
+  assert.equal(p.older,1);assert.deepEqual(p.apply.map(x=>[x.key,x.from,x.to,x.changes]).sort(),[['attention:T2',true,false,true],['preparation:T3',undefined,'overview',true]]);
+  b.merge(incoming);assert.equal(b.get('planned','T1'),false);assert.equal(b.get('attention','T2'),false);assert.equal(b.get('preparation','T3'),'overview');
+});

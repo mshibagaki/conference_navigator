@@ -51,7 +51,7 @@
   function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4200)}
   function get(k,id,f=''){return engine.get(k,id,f)}
   function flag(k,id){return get(k,id,false)}
-  function localSave(){noteCache=null;try{localStorage.setItem(KEY,JSON.stringify(engine.state));storageError=''}catch(e){storageError='端末内保存に失敗。JSONを書き出してください'}dirty=true;scheduleSave();status()}
+  function localSave(){noteCache=null;try{localStorage.setItem(KEY,JSON.stringify(engine.state));storageError=''}catch(e){storageError='端末内保存に失敗。JSONを書き出してください'}dirty=true;scheduleSave();status();if(booted&&!persistAsked)requestPersist()}
   function saveDrafts(){try{localStorage.setItem(DRAFT,JSON.stringify(drafts))}catch(e){toast('入力途中を保存できません。本文をコピーして退避してください')}}
   function update(k,id,v){engine.set(k,id,v);localSave()}
   // day may be 'all'.
@@ -101,6 +101,43 @@
     if(talkMap.has(s.open)&&['talks','schedule'].includes(view))openId=forcedId=s.open;
     return stored?.view===view&&Number(stored.scrollY)>0?Number(stored.scrollY):0;
   }
+  // Storage durability. Some ways of opening the file (e.g. handed over by a phone app) do not keep browser storage.
+  // A reload keeps the URL hash even then, so "hash present but no saved screen and no saved state" means storage was lost.
+  const storageRisks=[];let persistLabel='未確認',persistAsked=false,booted=false;
+  function checkStorage(){
+    try{const k='cn.probe.'+CONF.id,v=C.uid();localStorage.setItem(k,v);if(localStorage.getItem(k)!==v)throw Error('probe');localStorage.removeItem?.(k)}catch(e){storageRisks.push('この開き方ではブラウザ内に保存できません。')}
+    let hadHash=false,hadUI=true;try{hadHash=typeof location!=='undefined'&&location.hash.includes('view=')}catch(e){}try{hadUI=localStorage.getItem(UI_KEY)!==null}catch(e){}
+    if(hadHash&&!hadUI&&!saved)storageRisks.push('再読み込み前の保存が見つかりません。この開き方では、閉じたり再読み込みしたりすると保存が消える可能性があります。');
+    try{if(typeof location!=='undefined'&&location.protocol==='content:')storageRisks.push('アプリから受け渡された形（content://）で開いているため、開くたびに保存領域が変わることがあります。')}catch(e){}
+    const s=typeof navigator!=='undefined'?navigator.storage:null;
+    if(!s?.persisted){persistLabel='このブラウザでは確認できません';return}
+    s.persisted().then(ok=>{persistLabel=ok?'消去されにくい保存（ブラウザが許可済み）':'ブラウザの判断で消去されることがあります';if(view==='sync')render()}).catch(()=>{persistLabel='確認できません'});
+  }
+  // Asked on the first real change (not at load), because some browsers show a permission prompt.
+  async function requestPersist(manual=false){persistAsked=true;const s=typeof navigator!=='undefined'?navigator.storage:null;
+    if(!s?.persist){persistLabel='このブラウザでは確認できません';if(manual)toast('このブラウザでは設定できません');return}
+    try{const ok=await s.persist();persistLabel=ok?'消去されにくい保存（ブラウザが許可済み）':'ブラウザの判断で消去されることがあります（許可されませんでした）';if(manual)toast(ok?'消去されにくい保存に設定されました':'ブラウザが許可しませんでした。JSONのバックアップを続けてください')}catch(e){persistLabel='確認できません';if(manual)toast('設定できませんでした')}
+    if(view==='sync')render()}
+  function storageWarnings(){return storageRisks.map(r=>'<p class="warning">'+esc(r)+' JSONを書き出すか、選択だけなら「選択をコード・QRで移す」を使ってください。</p>').join('')}
+  // Handoff code: selections only, shown as text and QR; importing previews the changes, then merges.
+  const FIELD_LABELS={attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り',preparation:'予習',tier:'優先度'};
+  let handoffCode='',handoffDraft='',pendingHandoff=null;
+  function handoffValue(field,v,id){if(field==='preparation')return PREP_LABELS[v||'unread'];if(field==='tier'){const t=talkMap.get(id);return v||(t?baseline(t,'tier')||'B':'未設定')}return v?'あり':'なし'}
+  function showHandoff(){
+    handoffCode=C.encodeHandoff(engine.state);const regs=C.handoffRegisters(engine.state),on=k=>regs.filter(r=>r.field===k&&r.value===true).length;
+    let qr='';if(typeof CNQR!=='undefined'){try{qr=CNQR.svg(CNQR.encode(handoffCode,{ecl:'L',maxVersion:25}),'選択の受け渡しコード')}catch(e){qr='<p class="warning">コードが長いためQRコードにできません。下のコードをコピーして送るか、JSONで受け渡してください。</p>'}}
+    const summary='★ 注目 '+on('attention')+'件・聴講予定 '+on('planned')+'件・聴講済み '+on('done')+'件・見送り '+on('missed')+'件・予習 '+regs.filter(r=>r.field==='preparation'&&r.value!=='unread').length+'件・優先度 '+regs.filter(r=>r.field==='tier').length+'件（解除の記録を含め '+regs.length+' 操作）';
+    showDialog('選択を別の端末へ移す',(regs.length?'':'<p class="warning">まだ移す選択がありません。</p>')+'<p class="meta">'+esc(summary)+'</p>'+qr+'<ol class="meta"><li>受け取る端末のカメラでQRコードを読み取り、表示された文字列をコピーします（または下のコードをコピーして送ります）。</li><li>受け取る端末でこのアプリを開き、「保存・受け渡し」の「受け取ったコード」に貼り付けて「内容を確認」を押します。</li></ol><textarea readonly class="handoff-code" id="handoffOutput">'+esc(handoffCode)+'</textarea><div class="actions">'+button('handoff-copy','コードをコピー')+'</div><p class="meta">メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p>');
+  }
+  function checkHandoff(){
+    const text=$('#handoffInput')?.value||handoffDraft;
+    try{pendingHandoff=C.decodeHandoff(text,CONF.id)}catch(e){pendingHandoff=null;showDialog('コードを取り込めません','<p class="warning">'+esc(e.message)+'</p>');return}
+    const {apply,older}=C.previewHandoff(engine.state,pendingHandoff),changes=apply.filter(x=>x.changes),unknown=apply.filter(x=>!talkMap.has(x.id)).length;
+    const rows=changes.map(x=>{const t=talkMap.get(x.id),name=t?t.id+' '+(t.title.length>40?t.title.slice(0,40)+'…':t.title):x.id;return '<li>'+esc(name+' — '+FIELD_LABELS[x.field]+'：'+handoffValue(x.field,x.from,x.id)+' → '+handoffValue(x.field,x.to,x.id))+'</li>'}).join('');
+    showDialog('取り込む内容の確認',(changes.length?'<p>この端末で変わる選択：'+changes.length+'件</p><ul class="handoff-list">'+rows+'</ul>':'<p>この端末で変わる選択はありません。</p>')+(apply.length>changes.length?'<p class="meta">値が同じ操作の記録 '+(apply.length-changes.length)+'件も取り込みます。</p>':'')+(older?'<p class="meta">この端末のほうが新しい操作 '+older+'件は変更しません。</p>':'')+(unknown?'<p class="meta">この版のHTMLにない演題 '+unknown+'件は記録だけ取り込みます。</p>':'')+(apply.length?'<div class="actions">'+button('handoff-apply','取り込む','','class="primary"')+'</div>':''));
+  }
+  function applyHandoff(){if(!pendingHandoff)return;if(editing){toast('編集中の内容を保存・キャンセルしてから取り込んでください');return}let changed=0;try{changed=engine.merge(pendingHandoff)}catch(e){toast(e.message);return}
+    pendingHandoff=null;handoffDraft='';const input=$('#handoffInput');if(input)input.value='';localSave();$('#dialog').close();render();toast(changed+'件の操作を取り込みました')}
   function renderFilters(){
     $('#filters').hidden=!['talks','schedule'].includes(view);
     $('#date').innerHTML='<option value="all" '+(day==='all'?'selected':'')+'>全日程</option>'+CONF.dates.map(d=>'<option value="'+esc(d)+'" '+(day===d?'selected':'')+'>'+esc(d)+'</option>').join('');
@@ -244,7 +281,7 @@
     if(goals.length)html+='<article class="card"><h3>目標の進捗</h3>'+goals.map((g,i)=>'<label>'+esc(g)+' <input class="inline-field" type="number" min="0" data-goal="'+i+'" value="'+esc(get('goal',String(i),'0'))+'" aria-label="目標の進捗"></label>').join('')+'</article>';
     html+='<article class="card"><h3>次の聴講予定</h3>'+(next.length?next.map(t=>'<div class="session-row">'+esc(t.date.slice(5)+' '+range(t))+' '+button('open',esc(t.id+' '+t.title),t.id)+'</div>').join(''):'<p class="meta">これからの聴講予定はありません。「聴講予定」で追加できます。</p>')+'<div class="actions"><button data-view="schedule">聴講予定を開く</button>'+button('now','今の発表へ')+'</div></article>';
     html+=FOLLOW_GROUPS.map(([label,tags])=>{const items=followItems(tags);return '<article class="card"><h3>'+esc(label)+'（'+items.length+'）</h3>'+(items.length?'<ul class="follow-list">'+items.slice(0,20).map(followHTML).join('')+'</ul>'+(items.length>20?'<p class="meta">新しい20件を表示</p>':''):'<p class="meta">メモ内の【'+esc(tags.join('】【'))+'】の見出しがここに集まります。</p>')+'</article>'}).join('');
-    html+='<article class="card"><h3>バックアップ</h3>'+lastExportHTML()+'<div class="actions">'+button('json','JSONを書き出し')+button('markdown','Markdown保存')+'</div></article>';
+    html+='<article class="card"><h3>バックアップ</h3>'+storageWarnings()+lastExportHTML()+'<div class="actions">'+button('json','JSONを書き出し')+button('markdown','Markdown保存')+button('handoff-show','選択をコード・QRで移す')+'</div></article>';
     $('#content').innerHTML=html;
   }
   function renderSettings(){
@@ -290,7 +327,7 @@
     showDialog(({time:'発表時刻',note:'コメント・タグ',focus:'注目ポイント',question:'質問案'})[type]+'を編集','<form data-form="edit">'+html+'<div class="actions"><button class="primary">保存</button>'+button('cancel-edit','キャンセル')+'</div></form>');
     if(draft)for(const [key,val] of Object.entries(draft)){const input=$('#dialogBody').querySelector('[name="'+key+'"]');if(input)input.value=val}growAll();
   }
-  function renderSync(){const compatible=typeof window.showDirectoryPicker==='function';$('#content').innerHTML='<h2>保存・受け渡し</h2><p>注目・聴講予定の追加と解除は、各演題への新しい操作を採用します。コメントの編集は履歴を保存し、同時編集で内容が分かれた場合は両方を残します。</p><article class="card"><h3>PC：OneDriveのローカルフォルダ</h3><p>Chrome／Edgeで、PCに同期済みのOneDriveフォルダを選び、読み書きを許可します。HTMLを開いている間に、保存後約1.5秒で書き込み、約10秒ごとに読み込みます。</p><div class="actions">'+button('connect',compatible?'フォルダを選択':'自動連携はこのブラウザでは利用できません','',''+(!compatible?'disabled':''))+(remembered&&!folder?button('resume','前回のフォルダへ再接続'):'')+button('cycle','今すぐ保存・読み込み','',folder?'':'disabled')+button('disconnect','連携を停止')+'</div><div id="syncStatus" class="focus"></div><p class="meta">フォルダ：'+esc(folder?.name||remembered?.name||'未選択')+'<br>保存先：'+esc(selfName)+'</p><p>フォルダ保存とOneDriveへの転送完了は別です。端末を切り替える前にOneDrive側の同期完了を確認してください。ページを閉じると連携は止まります。</p></article><article class="card"><h3>iPhone／iPad：JSONを手動で受け渡し</h3><p>OneDriveアプリにログインし、「ファイル」アプリでOneDriveを有効にします。入力可能なブラウザ環境でHTMLを開き、JSONを同じフォルダへ保存・取り込みします。ファイルアプリのHTMLプレビューでは入力できない場合があります。</p><div class="actions">'+button('share-json','JSONを共有・ファイルに保存')+button('json','JSONを書き出し')+'<label><input id="importJSON" type="file" multiple accept="application/json,.json">JSONを取り込み・マージ</label></div></article><p class="warning">PDF・要旨・作成したHTML・メモJSONは個人用です。公開リポジトリやGitHubのIssueへ貼り付けないでください。</p>'}
+  function renderSync(){const compatible=typeof window.showDirectoryPicker==='function';$('#content').innerHTML='<h2>保存・受け渡し</h2><p>注目・聴講予定の追加と解除は、各演題への新しい操作を採用します。コメントの編集は履歴を保存し、同時編集で内容が分かれた場合は両方を残します。</p><article class="card"><h3>この端末の保存</h3>'+storageRisks.map(r=>'<p class="warning">'+esc(r)+'</p>').join('')+'<p class="meta">ブラウザ内の保存：'+esc(persistLabel)+'</p><div class="actions">'+button('persist','消去されにくくするよう依頼')+'</div><p class="meta">ブラウザ内の保存は、容量不足や閲覧データの削除で消えることがあります。定期的にJSONを書き出してください。</p></article><article class="card"><h3>選択だけを短いコード・QRで移す</h3><p>★注目・聴講予定・聴講済み・見送り・予習状況・優先度を短い文字列（コード）にして、別の端末へ移します。両方の端末で同じ演題を変えた場合は、新しい操作が残ります。</p><p class="meta">メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p><div class="actions">'+button('handoff-show','この端末のコードとQRを表示')+'</div><label>受け取ったコード<textarea id="handoffInput" class="handoff-code" placeholder="cn1. で始まるコードを貼り付け">'+esc(handoffDraft)+'</textarea></label><div class="actions">'+button('handoff-check','内容を確認')+'</div></article><article class="card"><h3>PC：OneDriveのローカルフォルダ</h3><p>Chrome／Edgeで、PCに同期済みのOneDriveフォルダを選び、読み書きを許可します。HTMLを開いている間に、保存後約1.5秒で書き込み、約10秒ごとに読み込みます。</p><div class="actions">'+button('connect',compatible?'フォルダを選択':'自動連携はこのブラウザでは利用できません','',''+(!compatible?'disabled':''))+(remembered&&!folder?button('resume','前回のフォルダへ再接続'):'')+button('cycle','今すぐ保存・読み込み','',folder?'':'disabled')+button('disconnect','連携を停止')+'</div><div id="syncStatus" class="focus"></div><p class="meta">フォルダ：'+esc(folder?.name||remembered?.name||'未選択')+'<br>保存先：'+esc(selfName)+'</p><p>フォルダ保存とOneDriveへの転送完了は別です。端末を切り替える前にOneDrive側の同期完了を確認してください。ページを閉じると連携は止まります。</p></article><article class="card"><h3>iPhone／iPad：JSONを手動で受け渡し</h3><p>OneDriveアプリにログインし、「ファイル」アプリでOneDriveを有効にします。入力可能なブラウザ環境でHTMLを開き、JSONを同じフォルダへ保存・取り込みします。ファイルアプリのHTMLプレビューでは入力できない場合があります。</p><div class="actions">'+button('share-json','JSONを共有・ファイルに保存')+button('json','JSONを書き出し')+'<label><input id="importJSON" type="file" multiple accept="application/json,.json">JSONを取り込み・マージ</label></div></article><p class="warning">PDF・要旨・作成したHTML・メモJSONは個人用です。公開リポジトリやGitHubのIssueへ貼り付けないでください。</p>'}
   async function accessDB(mode,value){if(typeof indexedDB==='undefined')return null;return new Promise(resolve=>{const req=indexedDB.open('conference-navigator-access',1);req.onupgradeneeded=()=>req.result.createObjectStore('folders');req.onerror=()=>resolve(null);req.onsuccess=()=>{const db=req.result;try{const tx=db.transaction('folders',mode==='get'?'readonly':'readwrite'),store=tx.objectStore('folders');let val=null;if(mode==='get'){const r=store.get(CONF.id);r.onsuccess=()=>val=r.result}else if(value)store.put(value,CONF.id);else store.delete(CONF.id);tx.oncomplete=()=>{db.close();resolve(val)};tx.onerror=tx.onabort=()=>{db.close();resolve(null)}}catch(e){db.close();resolve(null)}}})}
   async function beginFolder(handle){epoch++;folder=remembered=handle;seen.clear();dirty=true;syncError='';await accessDB('set',handle);await cycle(true);if(view==='sync')render()}
   function scheduleSave(){if(!folder)return;clearTimeout(folderTimer);folderTimer=setTimeout(()=>cycle(),1500)}
@@ -349,6 +386,8 @@
     else if(a==='prompt-copy'){const vals={'日付':day==='all'?'全日程':day,'メモ':C.markdown(DATA,engine,day),'全メモ':C.markdown(DATA,engine)};copy(C.interpolate(prompt(id),vals))}
     else if(a==='markdown')download(CONF.id+'-notes-'+fileStamp()+'.md',C.markdown(DATA,engine),'text/markdown;charset=utf-8');
     else if(a==='json')await exportJSON();else if(a==='share-json')await exportJSON(true);
+    else if(a==='handoff-show')showHandoff();else if(a==='handoff-copy')await copy(handoffCode);else if(a==='handoff-check')checkHandoff();else if(a==='handoff-apply')applyHandoff();
+    else if(a==='persist')await requestPersist(true);
     else if(a==='now')showNow();else if(a==='now-refresh')renderNow();else if(a==='now-open'){$('#dialog').close();openId='';openTalk(id)}
     else if(a==='connect')await connect();else if(a==='cycle')await cycle(true);else if(a==='disconnect')await disconnect();else if(a==='resume'){try{if(await remembered.requestPermission({mode:'readwrite'})==='granted')await beginFolder(remembered)}catch(err){toast(err.message)}}
   });
@@ -370,7 +409,7 @@
   // Inserts at the cursor on its own line; for a template the cursor lands under the first heading.
   function insertText(ta,text){const s=ta.selectionStart??ta.value.length,end=ta.selectionEnd??s,before=ta.value.slice(0,s),lead=before&&!before.endsWith('\n')?'\n':'';ta.value=before+lead+text+ta.value.slice(end);const nl=text.indexOf('\n'),pos=(before+lead).length+(nl>=0?nl+1:text.length);ta.focus?.();ta.setSelectionRange?.(pos,pos);grow(ta);captureDraft(ta)}
   function captureDraft(target){const f=target.closest('form');if(!f)return;const vals=Object.fromEntries(new FormData(f));if(f.dataset.form==='edit'&&editing)drafts['edit:'+editing.type+':'+editing.id]=vals;else if(f.dataset.form==='new-note')drafts[f.dataset.id]=vals;else if(f.dataset.form==='free')drafts.free=vals;saveDrafts()}
-  document.addEventListener('input',e=>{grow(e.target);captureDraft(e.target);if(e.target.id==='search'){query=e.target.value.trim().toLowerCase();clearTimeout(searchTimer);searchTimer=setTimeout(()=>{limit=60;renderTalks();growAll()},180)}if(e.target.dataset.prompt){update('prompt',e.target.dataset.prompt,e.target.value)}if(e.target.dataset.goal)update('goal',e.target.dataset.goal,e.target.value);if(e.target.dataset.noteTemplate)update('prompt','noteTemplate',e.target.value);if(e.target.dataset.noteTags)update('prompt','noteTags',e.target.value)});
+  document.addEventListener('input',e=>{grow(e.target);captureDraft(e.target);if(e.target.id==='handoffInput')handoffDraft=e.target.value;if(e.target.id==='search'){query=e.target.value.trim().toLowerCase();clearTimeout(searchTimer);searchTimer=setTimeout(()=>{limit=60;renderTalks();growAll()},180)}if(e.target.dataset.prompt){update('prompt',e.target.dataset.prompt,e.target.value)}if(e.target.dataset.goal)update('goal',e.target.dataset.goal,e.target.value);if(e.target.dataset.noteTemplate)update('prompt','noteTemplate',e.target.value);if(e.target.dataset.noteTags)update('prompt','noteTags',e.target.value)});
   document.addEventListener('change',e=>{captureDraft(e.target);if(e.target.id==='date'){day=e.target.value;session='';openId='';forcedId='';limit=60;render()}else if(e.target.id==='bookmark'){bookmark=e.target.value;forcedId='';render()}else if(e.target.id==='ptype'){ptype=e.target.value;forcedId='';limit=60;render()}else if(e.target.id==='sort'){order=e.target.value;limit=60;render()}else if(e.target.id==='session'){session=e.target.value;forcedId='';limit=60;render()}else if(e.target.dataset.tier){update('tier',e.target.dataset.tier,e.target.value);render()}else if(e.target.id==='importJSON'){importJSON([...e.target.files]);e.target.value=''}else if(e.target.id==='selectPDF'){const file=e.target.files[0];if(!file)return;if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(file);const page=e.target.dataset.page;showDialog('原本PDF','<p><a href="'+esc(pdfURL)+'#page='+page+'" target="_blank" rel="noopener">選択したPDFの '+page+' ページを開く</a></p>')}else if(['nowRoom','nowBookmark'].includes(e.target.id))renderNow()});
   document.addEventListener('change',e=>{if(e.target.dataset.preparation){update('preparation',e.target.dataset.preparation,e.target.value);render()}else if(e.target.id==='prepDate'){prepDay=e.target.value;render()}});
   $('#dialog').addEventListener('cancel',()=>{editing=null});
@@ -382,7 +421,7 @@
   setInterval(()=>{if(!document.hidden&&folder)cycle()},10000);
   $('#name').textContent=CONF.name;document.title=CONF.name+' · Conference Navigator';$('#subtitle').textContent=CONF.dates.join(' / ')+' · '+DATA.talks.length+'演題 · '+CONF.timezone+(DATA.build?.builtAt?' · 生成 '+DATA.build.builtAt.slice(0,16).replace('T',' '):'');$('#clock').textContent=now().time;
   $('[data-view="prepare"]').hidden=!prepCards.length;$('[data-view="networking"]').hidden=false;
-  const restoredScroll=restoreUI();render();if(!saved)localSave();
+  checkStorage();const restoredScroll=restoreUI();render();if(!saved)localSave();booted=true;if(storageRisks.length)toast(storageRisks[0]);
   if(restoredScroll)requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo?.(0,restoredScroll)));
   accessDB('get').then(async h=>{if(h&&!folder){remembered=h;if(await h.queryPermission({mode:'readwrite'})==='granted')await beginFolder(h);else if(view==='sync')render()}}).catch(()=>{});
 })();

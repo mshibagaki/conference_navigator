@@ -42,6 +42,8 @@ schemas/topic_map.schema.json
 schemas/user_state.schema.json
 scripts/privacy_check.py
 tests/core.test.js
+tests/e2e/mobile.test.js
+tests/qr.test.js
 tests/test_phases.py
 tests/test_pipeline.py
 tests/ui.test.js
@@ -49,3 +51,4 @@ web/app.css
 web/app.js
 web/core.js
 web/index.html
+web/qr.js

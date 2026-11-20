@@ -87,6 +87,67 @@
     for(const n of free)out+='\n### '+(n.title||'無題')+'\n'+(n.date||'日付なし')+'\n\n'+n.text+'\n';
     return out;
   }
-  const api={uid,clone,minute,newState,validateState,engine,liveNotes,span,overlaps,interpolate,escape,markdown,compare};
+  // Handoff code: the selection registers (not notes or free text) packed into a short, pasteable string.
+  // Stamps are kept exactly, so importing is an ordinary merge: newer operations win on both devices.
+  // Layout (bytes, then base64url after "cn1."): format, conference hash(4), actor segments, actors, ids,
+  // registers sorted by stamp with delta-coded times, checksum(4). Talk IDs are literal so older HTML copies still match.
+  const HANDOFF_FIELDS=['attention','planned','done','missed','preparation','tier'];
+  const HANDOFF_VALUES={preparation:['unread','overview','deep'],tier:['S','A','B','C','']};
+  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  function utf8(s){const out=[],e=encodeURIComponent(String(s));for(let i=0;i<e.length;i++){if(e[i]==='%'){out.push(parseInt(e.slice(i+1,i+3),16));i+=2}else out.push(e.charCodeAt(i))}return out}
+  function fromUtf8(bytes){return decodeURIComponent(bytes.map(b=>'%'+b.toString(16).padStart(2,'0')).join(''))}
+  function fnv(bytes){let h=0x811c9dc5;for(const b of bytes){h^=b;h=Math.imul(h,0x01000193)>>>0}return h>>>0}
+  function b64(bytes){let s='';for(let i=0;i<bytes.length;i+=3){const n=bytes[i]<<16|(bytes[i+1]??0)<<8|(bytes[i+2]??0),k=Math.min(3,bytes.length-i);for(let j=0;j<=k;j++)s+=B64[n>>>(18-6*j)&63]}return s}
+  function unb64(s){const out=[];let acc=0,bits=0;for(const c of s){const v=B64.indexOf(c);if(v<0)throw Error('bad');acc=(acc<<6|v)&0xffffff;bits+=6;if(bits>=8){bits-=8;out.push(acc>>>bits&255)}}return out}
+  function handoffRegisters(state){
+    return Object.entries(state.registers).map(([key,r])=>{const i=key.indexOf(':'),field=key.slice(0,i),id=key.slice(i+1);const values=HANDOFF_VALUES[field];
+      const code=!HANDOFF_FIELDS.includes(field)?-1:values?values.indexOf(r.value):typeof r.value==='boolean'?Number(r.value):-1;return {key,field,id,value:r.value,stamp:r.stamp,code}})
+      .filter(r=>r.code>=0).sort((a,b)=>compare(a.stamp,b.stamp)||a.key.localeCompare(b.key,'en'));
+  }
+  function encodeHandoff(state){
+    const regs=handoffRegisters(state),out=[1],u32=n=>out.push(n>>>24&255,n>>>16&255,n>>>8&255,n&255);
+    const varint=n=>{while(n>=128){out.push(n%128|128);n=Math.floor(n/128)}out.push(n)},str=s=>{const b=utf8(s);varint(b.length);out.push(...b)};
+    u32(fnv(utf8(state.conferenceId)));
+    const actors=[...new Set(regs.map(r=>r.stamp.actor))],segs=[...new Set(actors.flatMap(a=>a.split('.')))],ids=[...new Set(regs.map(r=>r.id))];
+    varint(segs.length);for(const s of segs){if(UUID.test(s)){out.push(0);for(const h of s.replace(/-/g,'').match(/../g))out.push(parseInt(h,16))}else{out.push(1);str(s)}}
+    varint(actors.length);for(const a of actors){const parts=a.split('.');varint(parts.length);parts.forEach(p=>varint(segs.indexOf(p)))}
+    varint(ids.length);ids.forEach(str);
+    varint(regs.length);let prev=regs[0]?.stamp.at||0;varint(prev);
+    for(const r of regs){varint(ids.indexOf(r.id));out.push(HANDOFF_FIELDS.indexOf(r.field)*8+r.code);varint(r.stamp.at-prev);prev=r.stamp.at;varint(r.stamp.counter);varint(actors.indexOf(r.stamp.actor))}
+    u32(fnv(out));return 'cn1.'+b64(out);
+  }
+  function decodeHandoff(text,conferenceId){
+    const m=String(text||'').replace(/\s+/g,'').match(/cn1\.([A-Za-z0-9_-]+)/);if(!m)throw Error('コードの形式が違います。cn1. で始まる文字列を貼り付けてください');
+    let bytes;try{bytes=unb64(m[1])}catch(e){throw Error('コードに使えない文字が含まれています')}
+    const broken=()=>Error('コードが途中で切れているか、壊れています。もう一度コピーしてください');
+    if(bytes.length<9)throw broken();const body=bytes.slice(0,-4),sum=bytes.slice(-4).reduce((a,b)=>a*256+b,0);if(fnv(body)!==sum)throw broken();
+    let p=0;const byte=()=>{if(p>=body.length)throw broken();return body[p++]};
+    const u32=()=>((byte()*256+byte())*256+byte())*256+byte();
+    const varint=()=>{let n=0,mul=1,b;do{b=byte();n+=(b&127)*mul;mul*=128;if(mul>2**56)throw broken()}while(b&128);return n};
+    const str=()=>{const n=varint();if(n>200)throw broken();const b=[];for(let i=0;i<n;i++)b.push(byte());try{return fromUtf8(b)}catch(e){throw broken()}};
+    const index=(list)=>{const i=varint();if(i>=list.length)throw broken();return list[i]};
+    if(byte()!==1)throw Error('このアプリより新しい形式のコードです。新しい版のHTMLで取り込んでください');
+    if(u32()!==fnv(utf8(conferenceId)))throw Error('この学会のコードではありません');
+    const segs=[];for(let n=varint();n>0;n--){if(byte()===0){const h=[];for(let i=0;i<16;i++)h.push(byte().toString(16).padStart(2,'0'));const x=h.join('');segs.push(x.slice(0,8)+'-'+x.slice(8,12)+'-'+x.slice(12,16)+'-'+x.slice(16,20)+'-'+x.slice(20))}else segs.push(str())}
+    const actors=[];for(let n=varint();n>0;n--){const parts=[];for(let k=varint();k>0;k--)parts.push(index(segs));actors.push(parts.join('.'))}
+    const ids=[];for(let n=varint();n>0;n--)ids.push(str());
+    const state=newState(conferenceId);let count=varint(),at=varint();
+    for(;count>0;count--){const id=index(ids),fv=byte(),field=HANDOFF_FIELDS[fv>>3],code=fv&7;if(!field)throw broken();
+      const values=HANDOFF_VALUES[field],value=values?values[code]:code===1;if(values?value===undefined:code>1)throw broken();
+      at+=varint();const counter=varint(),actor=index(actors);if(!Number.isSafeInteger(at))throw broken();
+      state.registers[field+':'+id]={value,stamp:{at,counter,actor}}}
+    if(p!==body.length)throw broken();
+    return validateState(state,conferenceId);
+  }
+  // What a handoff import would change here: newer incoming operations apply; older ones are ignored.
+  function previewHandoff(current,incoming){
+    const apply=[];let older=0;
+    for(const [key,r] of Object.entries(incoming.registers)){const old=current.registers[key],i=key.indexOf(':');
+      if(old&&compare(r.stamp,old.stamp)<=0){older++;continue}
+      apply.push({key,field:key.slice(0,i),id:key.slice(i+1),from:old?.value,to:r.value,changes:!old||old.value!==r.value})}
+    return {apply,older};
+  }
+  const api={uid,clone,minute,newState,validateState,engine,liveNotes,span,overlaps,interpolate,escape,markdown,compare,encodeHandoff,decodeHandoff,previewHandoff,handoffRegisters,HANDOFF_FIELDS};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CNCore=api;
 })(globalThis);
