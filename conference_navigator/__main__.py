@@ -126,7 +126,7 @@ def build(args):
     data['build'] = {'builtAt': datetime.now().astimezone().isoformat(timespec='minutes')}
     embedded = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
     html = (ROOT / 'web/index.html').read_text(encoding='utf-8')
-    replacements = {'/* CN_CSS */': (ROOT/'web/app.css').read_text(encoding='utf-8'), '/* CN_DATA */': embedded, '/* CN_CORE */': (ROOT/'web/core.js').read_text(encoding='utf-8'), '/* CN_APP */': (ROOT/'web/app.js').read_text(encoding='utf-8')}
+    replacements = {'/* CN_CSS */': (ROOT/'web/app.css').read_text(encoding='utf-8'), '/* CN_DATA */': embedded, '/* CN_CORE */': (ROOT/'web/core.js').read_text(encoding='utf-8'), '/* CN_QR */': (ROOT/'web/qr.js').read_text(encoding='utf-8'), '/* CN_APP */': (ROOT/'web/app.js').read_text(encoding='utf-8')}
     for marker, value in replacements.items():
         if html.count(marker) != 1:
             raise ValueError('Template marker missing or duplicated: ' + marker)

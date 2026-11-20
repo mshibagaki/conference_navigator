@@ -4,7 +4,8 @@
   "private": true,
   "description": "Local, data-separated offline conference app builder",
   "scripts": {
-    "test": "node --test tests/core.test.js tests/ui.test.js && python3 -m unittest discover -s tests -p 'test_*.py'",
+    "test": "node --test tests/core.test.js tests/qr.test.js tests/ui.test.js && python3 -m unittest discover -s tests -p 'test_*.py'",
+    "test:e2e": "node --test tests/e2e/mobile.test.js",
     "privacy": "python3 scripts/privacy_check.py"
   },
   "engines": {"node": ">=20"}

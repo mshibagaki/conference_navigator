@@ -15,7 +15,8 @@ function boot(folder=null,options={}){
   const document={activeElement:null,hidden:false,querySelector:el,getElementById:id=>el('#'+id),querySelectorAll:()=>[],documentElement:element(),body:element(),createElement:()=>element(),execCommand:()=>true,addEventListener(type,fn){(handlers[type]??=[]).push(fn)}};
   const now=Date.parse('2099-06-01T00:16:00Z');class Clock extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}
   const context={document,window:{addEventListener(){},showDirectoryPicker:folder?async()=>folder:undefined,open(){}},navigator:{clipboard:{writeText:async t=>copied.push(t)}},localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v},crypto:require('node:crypto').webcrypto,Intl,Date:Clock,CSS:{escape:s=>s},Blob,URL:{createObjectURL:()=> 'blob:fake',revokeObjectURL(){}},FormData:class{constructor(f){return Object.entries(f.fields)}},confirm:()=>confirmed,alert(){},requestAnimationFrame:f=>f(),setTimeout:()=>0,clearTimeout(){},setInterval(){},console};
-  vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/web/core.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/web/app.js','utf8'),context);
+  if(options.navigator)Object.assign(context.navigator,options.navigator);if(options.location)context.location=options.location;if(options.localStorage)context.localStorage=options.localStorage(storage);
+  vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/web/core.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/web/qr.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/web/app.js','utf8'),context);
   async function click(action,id='',extra={}){const b={dataset:{action,id,...extra}};for(const fn of handlers.click||[])await fn({target:{closest:s=>s==='[data-action]'?b:null},preventDefault(){}})}
   async function view(name){const b={dataset:{view:name}};for(const fn of handlers.click||[])await fn({target:{closest:s=>s==='[data-view]'?b:null},preventDefault(){}})}
   function change(id,value){const target=el('#'+id);target.value=value;for(const fn of handlers.change||[])fn({target})}
@@ -255,4 +256,39 @@ test('review fixes: networking view restores without AI people; conflict copies 
   const twin={...op,id:'conflict-copy',stamp:{...op.stamp,actor:'other-device'}};st.operations[twin.id]=twin;
   const z=boot(null,{state:st});const h=z.el('#content').innerHTML;
   assert.equal((h.match(/Call back/g)||[]).length,1);assert.ok(h.includes('要フォロー（1）'));
+});
+const flush=()=>new Promise(r=>setImmediate(r));
+test('handoff code moves selections to another device after a preview, and shows a QR code',async()=>{
+  const a=boot();await a.click('flag','T001',{kind:'attention'});await a.click('flag','T002',{kind:'planned'});
+  await a.view('sync');assert.ok(a.el('#content').innerHTML.includes('id="handoffInput"'));
+  await a.click('handoff-show');const dlg=a.el('#dialogBody').innerHTML;assert.ok(dlg.includes('<svg class="qr"'));assert.ok(dlg.includes('★ 注目 1件・聴講予定 1件'));
+  const code=dlg.match(/CN2:[0-9A-Z$%*+\-./:]+/)[0];await a.click('handoff-copy');assert.equal(a.copied.at(-1),code);
+  const b=boot();await b.click('flag','T003',{kind:'missed'});await b.view('sync');b.el('#handoffInput').value='  '+code+'\n';await b.click('handoff-check');
+  const preview=b.el('#dialogBody').innerHTML;assert.ok(preview.includes('この端末で変わる選択：2件'));assert.ok(preview.includes('T001'));assert.ok(preview.includes('★ 注目：なし → あり'));assert.ok(preview.includes('data-action="handoff-apply"'));
+  assert.equal(b.state().registers['planned:T002'],undefined);
+  await b.click('handoff-apply');assert.equal(b.state().registers['planned:T002'].value,true);assert.equal(b.state().registers['attention:T001'].value,true);assert.equal(b.state().registers['missed:T003'].value,true);
+  assert.equal(b.el('#handoffInput').value,'');assert.equal(Object.keys(b.state().operations).length,0);
+});
+test('handoff import keeps newer receiver changes, rejects broken codes and leaves notes alone',async()=>{
+  const a=boot();await a.click('flag','T002',{kind:'planned'});a.submit('new-note',{text:'note stays on A'},'T001');await a.click('handoff-show');const code=a.el('#dialogBody').innerHTML.match(/CN2:[0-9A-Z$%*+\-./:]+/)[0];
+  const b=boot();b.el('#handoffInput').value=code;await b.click('handoff-check');await b.click('handoff-apply');await b.click('flag','T002',{kind:'planned'});assert.equal(b.state().registers['planned:T002'].value,false);
+  b.el('#handoffInput').value=code;await b.click('handoff-check');let html=b.el('#dialogBody').innerHTML;assert.ok(html.includes('この端末で変わる選択はありません'));assert.ok(html.includes('新しい操作 1件は変更しません'));assert.ok(!html.includes('handoff-apply'));
+  assert.equal(Object.keys(b.state().operations).length,0);
+  b.el('#handoffInput').value=code.slice(0,-4);await b.click('handoff-check');assert.ok(b.el('#dialogBody').innerHTML.includes('途中で切れている'));
+  const other=JSON.parse(JSON.stringify(fixture));other.conference.id='another-demo';const c=boot(null,{data:other});c.el('#handoffInput').value=code;await c.click('handoff-check');assert.ok(c.el('#dialogBody').innerHTML.includes('この学会のコードではありません'));
+});
+test('storage that did not survive a reload, failing storage and app-handed pages show warnings',async()=>{
+  const lost=boot(null,{location:{hash:'#view=talks',protocol:'file:'}});await lost.view('dashboard');assert.ok(lost.el('#content').innerHTML.includes('再読み込み前の保存が見つかりません'));assert.ok(lost.el('#toast').textContent.includes('再読み込み前の保存'));
+  const kept=boot(null,{location:{hash:'#view=talks',protocol:'file:'},storage:{'cn.ui.synthetic-demo':'{"view":"talks"}'}});await kept.view('dashboard');assert.ok(!kept.el('#content').innerHTML.includes('再読み込み前の保存'));
+  const handed=boot(null,{location:{hash:'',protocol:'content:'}});await handed.view('dashboard');assert.ok(handed.el('#content').innerHTML.includes('content://'));
+  const broken=boot(null,{localStorage:()=>({getItem:()=>null,setItem(){throw Error('quota')}})});await broken.view('sync');assert.ok(broken.el('#content').innerHTML.includes('ブラウザ内に保存できません'));
+  const plain=boot();await plain.view('dashboard');assert.ok(!plain.el('#content').innerHTML.includes('class="warning">この開き方'));
+});
+test('persistent storage is requested on the first change, not at load, and can be asked again',async()=>{
+  let asked=0;const storage={persisted:async()=>false,persist:async()=>{asked++;return true}};
+  const x=boot(null,{navigator:{storage}});await flush();assert.equal(asked,0);await x.view('sync');assert.ok(x.el('#content').innerHTML.includes('ブラウザの判断で消去されることがあります'));
+  await x.click('flag','T001',{kind:'planned'});await flush();assert.equal(asked,1);await x.click('flag','T002',{kind:'planned'});await flush();assert.equal(asked,1);
+  await x.view('sync');assert.ok(x.el('#content').innerHTML.includes('消去されにくい保存（ブラウザが許可済み）'));
+  await x.click('persist');assert.equal(asked,2);assert.ok(x.el('#toast').textContent.includes('消去されにくい保存に設定されました'));
+  const none=boot();await none.view('sync');assert.ok(none.el('#content').innerHTML.includes('このブラウザでは確認できません'));await none.click('persist');assert.ok(none.el('#toast').textContent.includes('設定できません'));
 });
