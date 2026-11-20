@@ -44,7 +44,7 @@ test('schedule exposes transfers and overlaps and time edits change order',async
 test('now dialog obeys independent venue and bookmark filters',async()=>{
   const x=boot();await x.click('flag','T004',{kind:'planned'});await x.click('now');assert.ok(x.el('#nowRows').innerHTML.includes('T001'));x.el('#nowBookmark').value='planned';x.el('#nowRoom').value='B';await x.click('now-refresh');assert.ok(x.el('#nowRows').innerHTML.includes('T004'));assert.ok(!x.el('#nowRows').innerHTML.includes('T001'));
 });
-function sharedFolder(){const files=new Map();let deny=false;return {name:'Shared folder',files,async queryPermission(){return deny?'prompt':'granted'},async *entries(){for(const name of files.keys())yield [name,{kind:'file',async getFile(){const raw=files.get(name);return {size:raw.length,text:async()=>raw}}}]},async getFileHandle(name){return {async createWritable(){let content;return {async write(raw){content=raw},async close(){files.set(name,content)},async abort(){}}}}},deny(){deny=true}}}
+function sharedFolder(){const files=new Map();let deny=false;return {name:'Shared folder',files,async queryPermission(){return deny?'prompt':'granted'},async requestPermission(){deny=false;return 'granted'},async *entries(){for(const name of files.keys())yield [name,{kind:'file',async getFile(){const raw=files.get(name);return {size:raw.length,lastModified:Date.UTC(2099,5,1,3,4),text:async()=>raw}}}]},async getFileHandle(name){return {async createWritable(){let content;return {async write(raw){content=raw},async close(){files.set(name,content)},async abort(){}}}}},deny(){deny=true}}}
 test('mock folder transport propagates addition and removal with separate writer files',async()=>{
   const f=sharedFolder(),a=boot(f),b=boot(f);await a.view('sync');await b.view('sync');await a.click('connect');await b.click('connect');assert.equal(f.files.size,2);await a.click('flag','T002',{kind:'planned'});await a.click('cycle');await b.click('cycle');assert.equal(b.state().registers['planned:T002'].value,true);await b.click('flag','T002',{kind:'planned'});await b.click('cycle');await a.click('cycle');assert.equal(a.state().registers['planned:T002'].value,false);assert.equal(f.files.size,2);f.deny();await a.click('cycle');assert.ok(a.el('#status').textContent.includes('許可'));
 });
@@ -353,4 +353,15 @@ test('topic overview counts the user state per topic and filters the note list, 
   await x.click('topic-open','tp1');html=x.el('#content').innerHTML;assert.ok(html.includes('data-talk="T001"')&&html.includes('data-talk="T004"'));assert.ok(!html.includes('data-talk="T002"'));assert.ok(x.el('#filterSummary').textContent.includes('トピック：Synthetic topic'));
   await x.click('clear-topic');assert.ok(x.el('#content').innerHTML.includes('data-talk="T002"'));
   const plain=boot();assert.equal(plain.el('[data-view="topics"]').hidden,true);
+});
+test('a folder that lost permission is shown as not connected, with one-click reconnect on the bar and dashboard',async()=>{
+  const f=sharedFolder(),a=boot(f),b=boot(f);await a.click('connect');await b.click('connect');await a.click('flag','T002',{kind:'planned'});await a.click('cycle');await b.click('cycle');
+  await b.view('sync');let html=b.el('#content').innerHTML;assert.ok(html.includes('フォルダ内の他の端末・タブのファイル（1件）'));assert.ok(/cn-state\.synthetic-demo\.[^<]+\.json/.test(html));
+  await a.view('dashboard');assert.ok(a.el('#content').innerHTML.includes('フォルダ連携中：Shared folder'));assert.equal(a.el('#reconnectBtn').hidden,true);
+  f.deny();await a.click('cycle');assert.equal(a.el('#reconnectBtn').hidden,false);await a.view('dashboard');html=a.el('#content').innerHTML;
+  assert.ok(html.includes('前回選んだフォルダ「Shared folder」と連携していません'));assert.ok(html.includes('data-action="resume"'));
+  await a.click('resume');assert.ok(a.el('#toast').textContent.includes('再接続しました'));assert.equal(a.el('#status').textContent,'フォルダ保存済み');assert.equal(a.el('#reconnectBtn').hidden,true);
+  assert.ok(a.el('#content').innerHTML.includes('フォルダ連携中：Shared folder'));
+  const plain=boot();await plain.view('dashboard');assert.ok(!plain.el('#content').innerHTML.includes('フォルダ連携を設定'));assert.equal(plain.el('#status').textContent,'端末内保存 / JSONで受け渡し');
+  const pc=boot(sharedFolder());await pc.view('dashboard');assert.ok(pc.el('#content').innerHTML.includes('フォルダ連携を設定'));
 });

@@ -59,7 +59,7 @@ python -m conference_navigator build --data /tmp/conference-demo/bundle.json --o
 - コピーは安全なコンテキストでは Clipboard API、使えない環境（スマホの受け渡しコピー等）では選択コピー、それも失敗したら手動コピー用の欄を表示。
 - 同期時のラベル解除履歴、別学会のJSONの誤取り込み防止、同時編集メモの保持。
 
-PCのフォルダ連携は対応するChrome／Edgeで権限の許可が必要です。iPhone／iPadはOneDriveを「ファイル」アプリで有効にしてJSONを手動で受け渡します。OneDriveのログインだけでHTMLに自動保存権限は付与されません。ローカルHTMLの表示・ファイル共有・PDFページ移動はOS／ブラウザ依存です。
+PCのフォルダ連携は対応するChrome／Edgeで権限の許可が必要です。ページを開き直すたびに再接続が必要で、未接続のときは下の帯とダッシュボードに「再接続」が出ます。iPhone／iPadはOneDriveを「ファイル」アプリで有効にしてJSONを手動で受け渡します。OneDriveのログインだけでHTMLに自動保存権限は付与されません。ローカルHTMLの表示・ファイル共有・PDFページ移動はOS／ブラウザ依存です。
 
 ## 公開前の確認
 
