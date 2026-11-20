@@ -15,7 +15,7 @@ function boot(folder=null,options={}){
   const document={activeElement:null,hidden:false,querySelector:el,getElementById:id=>el('#'+id),querySelectorAll:()=>[],documentElement:element(),body:element(),createElement:()=>element(),execCommand:()=>true,addEventListener(type,fn){(handlers[type]??=[]).push(fn)}};
   const now=Date.parse('2099-06-01T00:16:00Z');class Clock extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}
   const context={document,window:{addEventListener(){},showDirectoryPicker:folder?async()=>folder:undefined,open(){}},navigator:{clipboard:{writeText:async t=>copied.push(t)}},localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v},crypto:require('node:crypto').webcrypto,Intl,Date:Clock,CSS:{escape:s=>s},Blob,URL:{createObjectURL:()=> 'blob:fake',revokeObjectURL(){}},FormData:class{constructor(f){return Object.entries(f.fields)}},confirm:()=>confirmed,alert(){},requestAnimationFrame:f=>f(),setTimeout:()=>0,clearTimeout(){},setInterval(){},console};
-  if(options.navigator)Object.assign(context.navigator,options.navigator);if(options.location)context.location=options.location;if(options.localStorage)context.localStorage=options.localStorage(storage);
+  if(options.navigator)Object.assign(context.navigator,options.navigator);if(options.location)context.location=options.location;if(options.localStorage)context.localStorage=options.localStorage(storage);if(options.picker)context.window.showDirectoryPicker=options.picker;
   vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/web/core.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/web/qr.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/web/app.js','utf8'),context);
   async function click(action,id='',extra={}){const b={dataset:{action,id,...extra}};for(const fn of handlers.click||[])await fn({target:{closest:s=>s==='[data-action]'?b:null},preventDefault(){}})}
   async function view(name){const b={dataset:{view:name}};for(const fn of handlers.click||[])await fn({target:{closest:s=>s==='[data-view]'?b:null},preventDefault(){}})}
@@ -364,4 +364,17 @@ test('a folder that lost permission is shown as not connected, with one-click re
   assert.ok(a.el('#content').innerHTML.includes('フォルダ連携中：Shared folder'));
   const plain=boot();await plain.view('dashboard');assert.ok(!plain.el('#content').innerHTML.includes('フォルダ連携を設定'));assert.equal(plain.el('#status').textContent,'端末内保存 / JSONで受け渡し');
   const pc=boot(sharedFolder());await pc.view('dashboard');assert.ok(pc.el('#content').innerHTML.includes('フォルダ連携を設定'));
+});
+test('folder connection failures explain the cause and what to do, instead of silently staying unselected',async()=>{
+  const err=name=>async()=>{const e=Error('synthetic '+name);e.name=name;throw e};
+  const a=boot(null,{picker:err('AbortError')});await a.view('sync');await a.click('connect');
+  assert.equal(a.el('#dialogTitle').textContent,'フォルダを接続できませんでした');let dlg=a.el('#dialogBody').innerHTML;assert.ok(dlg.includes('「編集を許可する」'));assert.ok(dlg.includes('短いコード・QR'));
+  assert.ok(a.el('#content').innerHTML.includes('前回の接続：フォルダが選ばれなかったか'));assert.ok(a.el('#content').innerHTML.includes('data-action="connect-help"'));
+  a.el('#dialog').close();await a.click('connect-help');assert.ok(a.el('#dialogBody').innerHTML.includes('「編集を許可する」'));
+  const b=boot(null,{picker:err('NotAllowedError')});await b.view('sync');await b.click('connect');dlg=b.el('#dialogBody').innerHTML;
+  assert.ok(dlg.includes('edge://settings/content/fileEditing'));assert.ok(dlg.includes('edge://policy'));assert.ok(b.el('#content').innerHTML.includes('書き込みが禁止されています'));
+  const handle=sharedFolder();let granted=false,allow=false;handle.queryPermission=async()=>granted?'granted':'prompt';handle.requestPermission=async()=>allow?(granted=true,'granted'):'denied';
+  const c=boot(null,{picker:async()=>handle});await c.view('sync');await c.click('connect');assert.ok(c.el('#dialogBody').innerHTML.includes('「編集を許可」が完了しませんでした'));assert.equal(handle.files.size,0);
+  allow=true;await c.click('connect');assert.equal(handle.files.size,1);assert.ok(c.el('#toast').textContent.includes('と連携しました'));
+  assert.ok(!c.el('#content').innerHTML.includes('前回の接続：'));assert.equal(c.el('#status').textContent,'フォルダ保存済み');
 });
