@@ -365,16 +365,20 @@ test('a folder that lost permission is shown as not connected, with one-click re
   const plain=boot();await plain.view('dashboard');assert.ok(!plain.el('#content').innerHTML.includes('フォルダ連携を設定'));assert.equal(plain.el('#status').textContent,'端末内保存 / JSONで受け渡し');
   const pc=boot(sharedFolder());await pc.view('dashboard');assert.ok(pc.el('#content').innerHTML.includes('フォルダ連携を設定'));
 });
-test('folder connection failures explain the cause and what to do, instead of silently staying unselected',async()=>{
+test('folder connection is two clicked steps and failures name the step and the browser answer',async()=>{
   const err=name=>async()=>{const e=Error('synthetic '+name);e.name=name;throw e};
   const a=boot(null,{picker:err('AbortError')});await a.view('sync');await a.click('connect');
-  assert.equal(a.el('#dialogTitle').textContent,'フォルダを接続できませんでした');let dlg=a.el('#dialogBody').innerHTML;assert.ok(dlg.includes('「編集を許可する」'));assert.ok(dlg.includes('短いコード・QR'));
-  assert.ok(a.el('#content').innerHTML.includes('前回の接続：フォルダが選ばれなかったか'));assert.ok(a.el('#content').innerHTML.includes('data-action="connect-help"'));
-  a.el('#dialog').close();await a.click('connect-help');assert.ok(a.el('#dialogBody').innerHTML.includes('「編集を許可する」'));
-  const b=boot(null,{picker:err('NotAllowedError')});await b.view('sync');await b.click('connect');dlg=b.el('#dialogBody').innerHTML;
-  assert.ok(dlg.includes('edge://settings/content/fileEditing'));assert.ok(dlg.includes('edge://policy'));assert.ok(b.el('#content').innerHTML.includes('書き込みが禁止されています'));
-  const handle=sharedFolder();let granted=false,allow=false;handle.queryPermission=async()=>granted?'granted':'prompt';handle.requestPermission=async()=>allow?(granted=true,'granted'):'denied';
-  const c=boot(null,{picker:async()=>handle});await c.view('sync');await c.click('connect');assert.ok(c.el('#dialogBody').innerHTML.includes('「編集を許可」が完了しませんでした'));assert.equal(handle.files.size,0);
-  allow=true;await c.click('connect');assert.equal(handle.files.size,1);assert.ok(c.el('#toast').textContent.includes('と連携しました'));
+  assert.equal(a.el('#dialogTitle').textContent,'フォルダを接続できませんでした');let dlg=a.el('#dialogBody').innerHTML;
+  assert.ok(dlg.includes('フォルダの選択が完了しませんでした'));assert.ok(dlg.includes('フォルダの選択で、ブラウザの返答：AbortError：synthetic AbortError'));assert.ok(dlg.includes('edge://settings/content/fileEditing'));assert.ok(dlg.includes('短いコード・QR'));
+  let html=a.el('#content').innerHTML;assert.ok(html.includes('前回の接続：フォルダの選択が完了しませんでした'));assert.ok(html.includes('data-action="connect-help"'));
+  const b=boot(null,{picker:err('NotAllowedError')});await b.view('sync');await b.click('connect');assert.ok(b.el('#dialogBody').innerHTML.includes('書き込みが止められました'));
+  // Step 2: the folder is chosen read-only, then the app's own button asks for write permission.
+  const handle=sharedFolder();let granted=false,allow=false,asked=[];handle.queryPermission=async()=>granted?'granted':'prompt';handle.requestPermission=async o=>{asked.push(o.mode);return allow?(granted=true,'granted'):'denied'};
+  const c=boot(null,{picker:async()=>handle});await c.view('sync');await c.click('connect');
+  assert.equal(c.el('#dialogTitle').textContent,'保存の許可');assert.ok(c.el('#dialogBody').innerHTML.includes('data-action="grant-write"'));assert.deepEqual(asked,[]);assert.equal(handle.files.size,0);
+  await c.click('grant-write');assert.deepEqual(asked,['readwrite']);dlg=c.el('#dialogBody').innerHTML;assert.ok(dlg.includes('フォルダへの保存（書き込み）が許可されませんでした'));assert.ok(dlg.includes('保存（書き込み）の許可で、ブラウザの返答：許可されませんでした（denied）'));
+  allow=true;await c.click('connect');await c.click('grant-write');assert.equal(handle.files.size,1);assert.ok(c.el('#toast').textContent.includes('と連携しました'));
   assert.ok(!c.el('#content').innerHTML.includes('前回の接続：'));assert.equal(c.el('#status').textContent,'フォルダ保存済み');
+  // A folder that is already writable links right after choosing it (no extra step).
+  const f=sharedFolder(),d=boot(f);await d.click('connect');assert.equal(f.files.size,1);
 });
