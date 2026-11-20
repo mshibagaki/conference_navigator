@@ -8,6 +8,7 @@
 AGENTS.md
 CLAUDE.md
 CODEX_START_HERE.md
+LICENSE
 PUBLIC_FILES.txt
 README.md
 conference_navigator/__init__.py
