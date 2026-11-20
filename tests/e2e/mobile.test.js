@@ -81,7 +81,7 @@ test('phone width: a handoff code with QR moves selections to a separate browser
   await view(a.page,'talks');await action(a.page,'open','T001').click();await flag(a.page,'T001','planned').click();await action(a.page,'open','T002').click();await flag(a.page,'T002','attention').click();
   await view(a.page,'sync');await action(a.page,'handoff-show').click();
   const qr=a.page.locator('#dialog svg.qr');await qr.waitFor();const box=await qr.boundingBox();assert.ok(box.width>=250&&box.width<=392,'QR width '+box.width);
-  const code=await a.page.locator('#handoffOutput').inputValue();assert.match(code,/^cn1\.[A-Za-z0-9_-]+$/);await a.shot('03-handoff-qr');
+  const code=await a.page.locator('#handoffOutput').inputValue();assert.match(code,/^CN2:[0-9A-Z$%*+\-./:]+$/);await a.shot('03-handoff-qr');
   const b=await phone(t);await view(b.page,'sync');await b.page.locator('#handoffInput').fill(code);await action(b.page,'handoff-check').click();
   await b.page.locator('#dialog[open] [data-action="handoff-apply"]').waitFor();assert.ok((await b.page.locator('#dialogBody').innerText()).includes('この端末で変わる選択：2件'));await b.shot('04-handoff-preview');
   await action(b.page,'handoff-apply').click();await b.page.locator('#dialog:not([open])').waitFor({state:'attached'});

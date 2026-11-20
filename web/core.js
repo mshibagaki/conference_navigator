@@ -87,56 +87,60 @@
     for(const n of free)out+='\n### '+(n.title||'無題')+'\n'+(n.date||'日付なし')+'\n\n'+n.text+'\n';
     return out;
   }
-  // Handoff code: the selection registers (not notes or free text) packed into a short, pasteable string.
-  // Stamps are kept exactly, so importing is an ordinary merge: newer operations win on both devices.
-  // Layout (bytes, then base64url after "cn1."): format, conference hash(4), actor segments, actors, ids,
-  // registers sorted by stamp with delta-coded times, checksum(4). Talk IDs are literal so older HTML copies still match.
+  // Handoff code: the selection registers (not notes or free text) packed into a short, pasteable string that also
+  // fits a QR code in alphanumeric mode ("CN2:" + base-44 digits 0-9 A-Z $%*+-./: , no spaces).
+  // Talks are referenced by their position in the app's talk list (checked by a hash of the list; literal IDs are used
+  // if a talk is not in the list). Times are kept to the second and the device identifier is replaced by one per code,
+  // so importing is still an ordinary merge where the newer operation wins; only operations within the same second
+  // on two devices can order differently than in a full JSON exchange.
+  // Layout: format(2), conference hash(4), id mode(1) + talk-list hash(4) or literal ids, count, base second,
+  // then per register (sorted by time): talk ref, field/value byte, seconds since previous; checksum(4).
   const HANDOFF_FIELDS=['attention','planned','done','missed','preparation','tier'];
   const HANDOFF_VALUES={preparation:['unread','overview','deep'],tier:['S','A','B','C','']};
-  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-  const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const B44='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ$%*+-./:',HANDOFF_PREFIX='CN2:';
   function utf8(s){const out=[],e=encodeURIComponent(String(s));for(let i=0;i<e.length;i++){if(e[i]==='%'){out.push(parseInt(e.slice(i+1,i+3),16));i+=2}else out.push(e.charCodeAt(i))}return out}
   function fromUtf8(bytes){return decodeURIComponent(bytes.map(b=>'%'+b.toString(16).padStart(2,'0')).join(''))}
   function fnv(bytes){let h=0x811c9dc5;for(const b of bytes){h^=b;h=Math.imul(h,0x01000193)>>>0}return h>>>0}
-  function b64(bytes){let s='';for(let i=0;i<bytes.length;i+=3){const n=bytes[i]<<16|(bytes[i+1]??0)<<8|(bytes[i+2]??0),k=Math.min(3,bytes.length-i);for(let j=0;j<=k;j++)s+=B64[n>>>(18-6*j)&63]}return s}
-  function unb64(s){const out=[];let acc=0,bits=0;for(const c of s){const v=B64.indexOf(c);if(v<0)throw Error('bad');acc=(acc<<6|v)&0xffffff;bits+=6;if(bits>=8){bits-=8;out.push(acc>>>bits&255)}}return out}
+  const listHash=ids=>fnv(utf8(ids.join('\n')));
+  function b44(bytes){let s='';for(let i=0;i<bytes.length;i+=2){if(i+1<bytes.length){const n=bytes[i]*256+bytes[i+1];s+=B44[n%44]+B44[Math.floor(n/44)%44]+B44[Math.floor(n/1936)]}else s+=B44[bytes[i]%44]+B44[Math.floor(bytes[i]/44)]}return s}
+  function unb44(s){if(s.length%3===1)throw Error('length');const out=[];for(let i=0;i<s.length;i+=3){const d=[...s.slice(i,i+3)].map(c=>B44.indexOf(c));if(d.includes(-1))throw Error('char');const n=d[0]+d[1]*44+(d.length>2?d[2]*1936:0);if(d.length>2){if(n>65535)throw Error('range');out.push(n>>8,n&255)}else{if(n>255)throw Error('range');out.push(n)}}return out}
   function handoffRegisters(state){
     return Object.entries(state.registers).map(([key,r])=>{const i=key.indexOf(':'),field=key.slice(0,i),id=key.slice(i+1);const values=HANDOFF_VALUES[field];
       const code=!HANDOFF_FIELDS.includes(field)?-1:values?values.indexOf(r.value):typeof r.value==='boolean'?Number(r.value):-1;return {key,field,id,value:r.value,stamp:r.stamp,code}})
       .filter(r=>r.code>=0).sort((a,b)=>compare(a.stamp,b.stamp)||a.key.localeCompare(b.key,'en'));
   }
-  function encodeHandoff(state){
-    const regs=handoffRegisters(state),out=[1],u32=n=>out.push(n>>>24&255,n>>>16&255,n>>>8&255,n&255);
-    const varint=n=>{while(n>=128){out.push(n%128|128);n=Math.floor(n/128)}out.push(n)},str=s=>{const b=utf8(s);varint(b.length);out.push(...b)};
+  function encodeHandoff(state,talkIds=[]){
+    const regs=handoffRegisters(state),out=[2],u32=n=>out.push(n>>>24&255,n>>>16&255,n>>>8&255,n&255);
+    const varint=n=>{while(n>=128){out.push(n%128|128);n=Math.floor(n/128)}out.push(n)};
     u32(fnv(utf8(state.conferenceId)));
-    const actors=[...new Set(regs.map(r=>r.stamp.actor))],segs=[...new Set(actors.flatMap(a=>a.split('.')))],ids=[...new Set(regs.map(r=>r.id))];
-    varint(segs.length);for(const s of segs){if(UUID.test(s)){out.push(0);for(const h of s.replace(/-/g,'').match(/../g))out.push(parseInt(h,16))}else{out.push(1);str(s)}}
-    varint(actors.length);for(const a of actors){const parts=a.split('.');varint(parts.length);parts.forEach(p=>varint(segs.indexOf(p)))}
-    varint(ids.length);ids.forEach(str);
-    varint(regs.length);let prev=regs[0]?.stamp.at||0;varint(prev);
-    for(const r of regs){varint(ids.indexOf(r.id));out.push(HANDOFF_FIELDS.indexOf(r.field)*8+r.code);varint(r.stamp.at-prev);prev=r.stamp.at;varint(r.stamp.counter);varint(actors.indexOf(r.stamp.actor))}
-    u32(fnv(out));return 'cn1.'+b64(out);
+    const pos=new Map(talkIds.map((id,i)=>[id,i])),indexed=regs.every(r=>pos.has(r.id)),ids=indexed?talkIds:[...new Set(regs.map(r=>r.id))];
+    if(indexed){out.push(0);u32(listHash(talkIds))}else{out.push(1);varint(ids.length);for(const id of ids){const b=utf8(id);varint(b.length);out.push(...b)}}
+    const ref=indexed?pos:new Map(ids.map((id,i)=>[id,i]));
+    varint(regs.length);let prev=Math.floor((regs[0]?.stamp.at||0)/1000);varint(prev);
+    for(const r of regs){const sec=Math.floor(r.stamp.at/1000);varint(ref.get(r.id));out.push(HANDOFF_FIELDS.indexOf(r.field)*8+r.code);varint(sec-prev);prev=sec}
+    u32(fnv(out));return HANDOFF_PREFIX+b44(out);
   }
-  function decodeHandoff(text,conferenceId){
-    const m=String(text||'').replace(/\s+/g,'').match(/cn1\.([A-Za-z0-9_-]+)/);if(!m)throw Error('コードの形式が違います。cn1. で始まる文字列を貼り付けてください');
-    let bytes;try{bytes=unb64(m[1])}catch(e){throw Error('コードに使えない文字が含まれています')}
+  function decodeHandoff(text,conferenceId,talkIds=[]){
+    const m=String(text||'').replace(/\s+/g,'').match(/CN2:([0-9A-Z$%*+\-./:]+)/);
+    if(!m)throw Error(/cn1\./.test(String(text))?'古い形式のコードです。両方の端末で新しい版のHTMLを開き、コードを作り直してください':'コードの形式が違います。CN2: で始まる文字列を貼り付けてください');
     const broken=()=>Error('コードが途中で切れているか、壊れています。もう一度コピーしてください');
-    if(bytes.length<9)throw broken();const body=bytes.slice(0,-4),sum=bytes.slice(-4).reduce((a,b)=>a*256+b,0);if(fnv(body)!==sum)throw broken();
+    let bytes;try{bytes=unb44(m[1])}catch(e){throw broken()}
+    if(bytes.length<10)throw broken();const body=bytes.slice(0,-4),sum=bytes.slice(-4).reduce((a,b)=>a*256+b,0);if(fnv(body)!==sum)throw broken();
     let p=0;const byte=()=>{if(p>=body.length)throw broken();return body[p++]};
     const u32=()=>((byte()*256+byte())*256+byte())*256+byte();
     const varint=()=>{let n=0,mul=1,b;do{b=byte();n+=(b&127)*mul;mul*=128;if(mul>2**56)throw broken()}while(b&128);return n};
-    const str=()=>{const n=varint();if(n>200)throw broken();const b=[];for(let i=0;i<n;i++)b.push(byte());try{return fromUtf8(b)}catch(e){throw broken()}};
-    const index=(list)=>{const i=varint();if(i>=list.length)throw broken();return list[i]};
-    if(byte()!==1)throw Error('このアプリより新しい形式のコードです。新しい版のHTMLで取り込んでください');
+    if(byte()!==2)throw Error('このアプリより新しい形式のコードです。新しい版のHTMLで取り込んでください');
     if(u32()!==fnv(utf8(conferenceId)))throw Error('この学会のコードではありません');
-    const segs=[];for(let n=varint();n>0;n--){if(byte()===0){const h=[];for(let i=0;i<16;i++)h.push(byte().toString(16).padStart(2,'0'));const x=h.join('');segs.push(x.slice(0,8)+'-'+x.slice(8,12)+'-'+x.slice(12,16)+'-'+x.slice(16,20)+'-'+x.slice(20))}else segs.push(str())}
-    const actors=[];for(let n=varint();n>0;n--){const parts=[];for(let k=varint();k>0;k--)parts.push(index(segs));actors.push(parts.join('.'))}
-    const ids=[];for(let n=varint();n>0;n--)ids.push(str());
-    const state=newState(conferenceId);let count=varint(),at=varint();
-    for(;count>0;count--){const id=index(ids),fv=byte(),field=HANDOFF_FIELDS[fv>>3],code=fv&7;if(!field)throw broken();
+    let ids;const mode=byte();
+    if(mode===0){if(u32()!==listHash(talkIds))throw Error('演題一覧が違う版のHTMLで作ったコードです。両方の端末で同じ版のHTMLを開くか、JSONで受け渡してください');ids=talkIds}
+    else if(mode===1){ids=[];for(let n=varint();n>0;n--){const len=varint();if(len>200)throw broken();const b=[];for(let i=0;i<len;i++)b.push(byte());try{ids.push(fromUtf8(b))}catch(e){throw broken()}}}
+    else throw broken();
+    // One identifier per code keeps the same code idempotent and never equals a real device's identifier.
+    const state=newState(conferenceId),actor='code.'+sum.toString(16).padStart(8,'0');let count=varint(),sec=varint();
+    for(;count>0;count--){const i=varint();if(i>=ids.length)throw broken();const id=ids[i],fv=byte(),field=HANDOFF_FIELDS[fv>>3],code=fv&7;if(!field)throw broken();
       const values=HANDOFF_VALUES[field],value=values?values[code]:code===1;if(values?value===undefined:code>1)throw broken();
-      at+=varint();const counter=varint(),actor=index(actors);if(!Number.isSafeInteger(at))throw broken();
-      state.registers[field+':'+id]={value,stamp:{at,counter,actor}}}
+      sec+=varint();if(!Number.isSafeInteger(sec*1000))throw broken();
+      state.registers[field+':'+id]={value,stamp:{at:sec*1000,counter:0,actor}}}
     if(p!==body.length)throw broken();
     return validateState(state,conferenceId);
   }

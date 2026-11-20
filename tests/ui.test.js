@@ -262,7 +262,7 @@ test('handoff code moves selections to another device after a preview, and shows
   const a=boot();await a.click('flag','T001',{kind:'attention'});await a.click('flag','T002',{kind:'planned'});
   await a.view('sync');assert.ok(a.el('#content').innerHTML.includes('id="handoffInput"'));
   await a.click('handoff-show');const dlg=a.el('#dialogBody').innerHTML;assert.ok(dlg.includes('<svg class="qr"'));assert.ok(dlg.includes('★ 注目 1件・聴講予定 1件'));
-  const code=dlg.match(/cn1\.[A-Za-z0-9_-]+/)[0];await a.click('handoff-copy');assert.equal(a.copied.at(-1),code);
+  const code=dlg.match(/CN2:[0-9A-Z$%*+\-./:]+/)[0];await a.click('handoff-copy');assert.equal(a.copied.at(-1),code);
   const b=boot();await b.click('flag','T003',{kind:'missed'});await b.view('sync');b.el('#handoffInput').value='  '+code+'\n';await b.click('handoff-check');
   const preview=b.el('#dialogBody').innerHTML;assert.ok(preview.includes('この端末で変わる選択：2件'));assert.ok(preview.includes('T001'));assert.ok(preview.includes('★ 注目：なし → あり'));assert.ok(preview.includes('data-action="handoff-apply"'));
   assert.equal(b.state().registers['planned:T002'],undefined);
@@ -270,7 +270,7 @@ test('handoff code moves selections to another device after a preview, and shows
   assert.equal(b.el('#handoffInput').value,'');assert.equal(Object.keys(b.state().operations).length,0);
 });
 test('handoff import keeps newer receiver changes, rejects broken codes and leaves notes alone',async()=>{
-  const a=boot();await a.click('flag','T002',{kind:'planned'});a.submit('new-note',{text:'note stays on A'},'T001');await a.click('handoff-show');const code=a.el('#dialogBody').innerHTML.match(/cn1\.[A-Za-z0-9_-]+/)[0];
+  const a=boot();await a.click('flag','T002',{kind:'planned'});a.submit('new-note',{text:'note stays on A'},'T001');await a.click('handoff-show');const code=a.el('#dialogBody').innerHTML.match(/CN2:[0-9A-Z$%*+\-./:]+/)[0];
   const b=boot();b.el('#handoffInput').value=code;await b.click('handoff-check');await b.click('handoff-apply');await b.click('flag','T002',{kind:'planned'});assert.equal(b.state().registers['planned:T002'].value,false);
   b.el('#handoffInput').value=code;await b.click('handoff-check');let html=b.el('#dialogBody').innerHTML;assert.ok(html.includes('この端末で変わる選択はありません'));assert.ok(html.includes('新しい操作 1件は変更しません'));assert.ok(!html.includes('handoff-apply'));
   assert.equal(Object.keys(b.state().operations).length,0);

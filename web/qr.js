@@ -1,4 +1,4 @@
-/* Minimal QR Code encoder (ISO/IEC 18004): byte mode, error correction L or M, versions 1-40.
+/* Minimal QR Code encoder (ISO/IEC 18004): alphanumeric or byte mode, error correction L or M, versions 1-40.
    Pure functions, no DOM and no network, so a handoff code can be shown as a QR image offline. */
 (function (root) {
   'use strict';
@@ -18,7 +18,11 @@
     return n;
   }
   function dataCodewords(ver, ecl) { const L = LEVELS[ecl]; return Math.floor(rawModules(ver) / 8) - L.perBlock[ver] * L.blocks[ver]; }
-  function byteCapacity(ver, ecl) { return Math.floor((dataCodewords(ver, ecl) * 8 - 4 - (ver < 10 ? 8 : 16)) / 8); }
+  const ALNUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+  const isAlnum = text => [...String(text)].every(c => ALNUM.includes(c));
+  function countBits(ver, alnum) { return alnum ? (ver < 10 ? 9 : ver < 27 ? 11 : 13) : (ver < 10 ? 8 : 16); }
+  function byteCapacity(ver, ecl) { return Math.floor((dataCodewords(ver, ecl) * 8 - 4 - countBits(ver, false)) / 8); }
+  function alnumCapacity(ver, ecl) { const bits = dataCodewords(ver, ecl) * 8 - 4 - countBits(ver, true); return Math.floor(bits / 11) * 2 + (bits % 11 >= 6 ? 1 : 0); }
   function alignment(ver) {
     if (ver === 1) return [];
     const n = Math.floor(ver / 7) + 2, step = Math.floor((ver * 8 + n * 3 + 5) / (n * 4 - 4)) * 2, out = [6];
@@ -44,9 +48,13 @@
   }
   function versionBits(ver) { let rem = ver; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25); return ver << 12 | rem; }
   function utf8(text) { const out = []; const s = encodeURIComponent(String(text)); for (let i = 0; i < s.length; i++) { if (s[i] === '%') { out.push(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; } else out.push(s.charCodeAt(i)); } return out; }
-  function codewords(bytes, ver, ecl) {
+  // seg: {alnum, text} or {bytes}. Alphanumeric packs two characters into 11 bits.
+  function codewords(seg, ver, ecl) {
     const bits = [], push = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
-    push(4, 4); push(bytes.length, ver < 10 ? 8 : 16); for (const b of bytes) push(b, 8);
+    if (seg.alnum) {
+      const t = seg.text; push(2, 4); push(t.length, countBits(ver, true));
+      for (let i = 0; i < t.length; i += 2) { if (i + 1 < t.length) push(ALNUM.indexOf(t[i]) * 45 + ALNUM.indexOf(t[i + 1]), 11); else push(ALNUM.indexOf(t[i]), 6); }
+    } else { push(4, 4); push(seg.bytes.length, countBits(ver, false)); for (const b of seg.bytes) push(b, 8); }
     const cap = dataCodewords(ver, ecl) * 8;
     push(0, Math.min(4, cap - bits.length)); push(0, (8 - bits.length % 8) % 8);
     const data = []; for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
@@ -85,9 +93,10 @@
     return score + (Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10;
   }
   function encode(text, options = {}) {
-    const ecl = options.ecl === 'M' ? 'M' : 'L', bytes = utf8(text), maxVersion = Math.min(40, options.maxVersion || 40);
+    const ecl = options.ecl === 'M' ? 'M' : 'L', maxVersion = Math.min(40, options.maxVersion || 40);
+    const seg = isAlnum(text) ? {alnum: true, text: String(text)} : {bytes: utf8(text)}, fits = v => seg.alnum ? alnumCapacity(v, ecl) >= seg.text.length : byteCapacity(v, ecl) >= seg.bytes.length;
     let ver = Math.max(1, options.minVersion || 1);
-    while (ver <= maxVersion && byteCapacity(ver, ecl) < bytes.length) ver++;
+    while (ver <= maxVersion && !fits(ver)) ver++;
     if (ver > maxVersion) throw Error('QRコードに入りきりません');
     const size = ver * 4 + 17, m = [], fn = [];
     for (let y = 0; y < size; y++) { m.push(new Array(size).fill(false)); fn.push(new Array(size).fill(false)); }
@@ -114,7 +123,7 @@
     };
     drawFormat(0);
     if (ver >= 7) { const b = versionBits(ver); for (let i = 0; i < 18; i++) { const a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit(b, i)); set(c, a, bit(b, i)); } }
-    const cw = codewords(bytes, ver, ecl);
+    const cw = codewords(seg, ver, ecl);
     for (let right = size - 1, i = 0; right >= 1; right -= 2) {
       if (right === 6) right = 5;
       for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
@@ -126,7 +135,7 @@
     let best = 0, bestScore = Infinity;
     for (let mask = 0; mask < 8; mask++) { flip(mask); drawFormat(mask); const s = penalty(m); if (s < bestScore) { bestScore = s; best = mask; } flip(mask); }
     flip(best); drawFormat(best);
-    return {version: ver, size, ecl, mask: best, modules: m};
+    return {version: ver, size, ecl, mask: best, mode: seg.alnum ? 'alphanumeric' : 'byte', modules: m};
   }
   // SVG with a light quiet zone; crisp edges keep modules sharp at any display size.
   function svg(qr, label = 'QRコード') {
@@ -134,6 +143,6 @@
     for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) if (qr.modules[y][x]) d += 'M' + (x + b) + ' ' + (y + b) + 'h1v1h-1z';
     return '<svg class="qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges" role="img" aria-label="' + String(label).replace(/[&<>"']/g, '') + '"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
-  const api = {encode, svg, byteCapacity, _internal: {rawModules, dataCodewords, alignment, rsDivisor, rsRemainder, formatBits, versionBits, codewords, utf8}};
+  const api = {encode, svg, byteCapacity, alnumCapacity, _internal: {rawModules, dataCodewords, alignment, rsDivisor, rsRemainder, formatBits, versionBits, codewords, utf8}};
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CNQR = api;
 })(globalThis);
