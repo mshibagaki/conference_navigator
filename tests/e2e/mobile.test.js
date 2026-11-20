@@ -44,6 +44,7 @@ async function phone(t,init){
 }
 const view=(page,name)=>page.locator('nav [data-view="'+name+'"]').click();
 const action=(page,name,id)=>page.locator('[data-action="'+name+'"]'+(id?'[data-id="'+id+'"]':'')).first();
+const openTalk=(page,id)=>page.locator('button.open-talk[data-id="'+id+'"]').first();
 const flag=(page,id,kind)=>page.locator('[data-action="flag"][data-id="'+id+'"][data-kind="'+kind+'"]').first();
 
 test('phone width: dashboard renders without page errors or horizontal overflow; build time is shown',async t=>{
@@ -56,7 +57,7 @@ test('phone width: dashboard renders without page errors or horizontal overflow;
 });
 test('phone width: tag buttons are visible in the note form; a tagged note and a star survive a reload',async t=>{
   const x=await phone(t);if(!x)return;const p=x.page;
-  await view(p,'talks');await action(p,'open','T001').click();
+  await view(p,'talks');await openTalk(p,'T001').click();
   const tags=p.locator('[data-talk="T001"] .tag-tools button');assert.ok(await tags.count()>=3);assert.ok(await tags.first().isVisible());
   await p.locator('[data-talk="T001"] [data-action="insert-tag"]').first().click();
   const ta=p.locator('[data-talk="T001"] form[data-form="new-note"] textarea');await ta.press('End');await ta.type('phone note');
@@ -70,7 +71,7 @@ test('phone width: tag buttons are visible in the note form; a tagged note and a
 });
 test('phone width: copying works or falls back to a manual-copy field when the Clipboard API is missing',async t=>{
   const x=await phone(t,()=>{Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true})});if(!x)return;const p=x.page;
-  await view(p,'talks');await action(p,'open','T001').click();await action(p,'prep','T001').click();
+  await view(p,'talks');await openTalk(p,'T001').click();await action(p,'prep','T001').click();
   await p.waitForFunction(()=>!document.getElementById('toast').hidden||document.getElementById('dialog').open);
   const ok=await p.locator('#toast').isVisible()&&(await p.locator('#toast').textContent()).includes('コピーしました');
   const manual=await p.locator('#dialog[open] textarea.copy-fallback').count();assert.ok(ok||manual===1);
@@ -78,7 +79,7 @@ test('phone width: copying works or falls back to a manual-copy field when the C
 });
 test('phone width: a handoff code with QR moves selections to a separate browser profile',async t=>{
   const a=await phone(t);if(!a)return;
-  await view(a.page,'talks');await action(a.page,'open','T001').click();await flag(a.page,'T001','planned').click();await action(a.page,'open','T002').click();await flag(a.page,'T002','attention').click();
+  await view(a.page,'talks');await openTalk(a.page,'T001').click();await flag(a.page,'T001','planned').click();await openTalk(a.page,'T002').click();await flag(a.page,'T002','attention').click();
   await view(a.page,'sync');await action(a.page,'handoff-show').click();
   const qr=a.page.locator('#dialog svg.qr');await qr.waitFor();const box=await qr.boundingBox();assert.ok(box.width>=250&&box.width<=392,'QR width '+box.width);
   const code=await a.page.locator('#handoffOutput').inputValue();assert.match(code,/^CN2:[0-9A-Z$%*+\-./:]+$/);await a.shot('03-handoff-qr');
@@ -87,7 +88,7 @@ test('phone width: a handoff code with QR moves selections to a separate browser
   await action(b.page,'handoff-apply').click();await b.page.locator('#dialog:not([open])').waitFor({state:'attached'});
   const regs=await b.page.evaluate(()=>JSON.parse(localStorage.getItem('cn.state.synthetic-demo')).registers);
   assert.equal(regs['planned:T001']?.value,true);assert.equal(regs['attention:T002']?.value,true);
-  await view(b.page,'talks');await action(b.page,'open','T001').click();assert.equal(await flag(b.page,'T001','planned').getAttribute('aria-pressed'),'true');
+  await view(b.page,'talks');await openTalk(b.page,'T001').click();assert.equal(await flag(b.page,'T001','planned').getAttribute('aria-pressed'),'true');
   assert.deepEqual([...a.errors,...b.errors],[]);await a.context.close();await b.context.close();
 });
 test('phone width: unusable or lost storage is reported on the dashboard',async t=>{
@@ -96,4 +97,14 @@ test('phone width: unusable or lost storage is reported on the dashboard',async 
   const lost=await phone(t);await lost.page.goto(appURL+'#view=talks');await lost.page.evaluate(()=>localStorage.clear());await lost.page.reload();await lost.page.locator('#content .card').first().waitFor();
   await view(lost.page,'dashboard');assert.ok(await lost.page.getByText('再読み込み前の保存が見つかりません',{exact:false}).first().isVisible());
   assert.deepEqual(lost.errors,[]);await lost.context.close();
+});
+test('phone width: own event, overlap warning and printable sheet; related talks render inside an opened talk',async t=>{
+  const x=await phone(t);if(!x)return;const p=x.page;
+  await view(p,'talks');await openTalk(p,'T001').click();await flag(p,'T001','planned').click();
+  await view(p,'schedule');await action(p,'add-event').click();await p.locator('#dialog input[name="title"]').fill('Lab meeting');
+  await p.locator('#dialog input[name="start"]').fill('09:10');await p.locator('#dialog input[name="end"]').fill('09:30');await p.locator('#dialog button.primary').click();
+  assert.ok(await p.getByText('聴講予定と重複：T001',{exact:false}).first().isVisible());await x.shot('06-own-event');
+  await action(p,'plan-sheet').click();assert.ok(await p.locator('table.sheet').first().isVisible());assert.ok((await p.locator('table.sheet').first().innerText()).includes('Lab meeting'));await x.shot('07-sheet');
+  const w=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(w[0]<=w[1]+1,'sheet overflows: '+w);
+  assert.deepEqual(x.errors,[]);await x.context.close();
 });

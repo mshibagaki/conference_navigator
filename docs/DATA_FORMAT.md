@@ -50,7 +50,7 @@ AI各入力のschemaVersionは1。kind・dataClass・conferenceId・conferenceDi
 
 ## 予習・交流の任意データ
 
-`recommendations.preparationCards` に演題ID、短い `summary`、`listenFor`、適用範囲 `applicationLimit`、質問 `question`、キーワード `prerequisites`、重点予習の `deepDive` を渡せます。元の要旨は公式入力に残し、AI解説とは分けます。口頭・ポスターの分類は公式演題の `presentationType` を用います。
+`recommendations.preparationCards` に演題ID、短い `summary`、`listenFor`、適用範囲 `applicationLimit`、質問 `question`、キーワード `prerequisites`、重点予習の `deepDive` を渡せます。元の要旨は公式入力に残し、AI解説とは分けます。口頭・ポスターの分類は公式演題の `presentationType` を用います。`presentationType` が無い場合は、演題またはその枠（`sessions`）の `format: "poster"` もポスターとして扱い、ポスターが1件でもあれば残りを口頭とみなします。
 
 `recommendations.networking` は `people`、任意の `introduction` と `note` を持ちます。各候補には安定した `id`、氏名・所属・根拠の演題ID、接点・話題・質問を記録します。懇親会等への出席は `attendanceStatus=unknown` を既定として扱い、発表予定から出席を推定しません。
 
@@ -70,10 +70,21 @@ AI各入力のschemaVersionは1。kind・dataClass・conferenceId・conferenceDi
 |`prompt:noteTemplate`|メモ欄の「テンプレート」で挿入する見出し|
 |`prompt:noteTags`|タグボタンの一覧（1行1タグ。空なら既定）|
 |`prompt:contact.<id>`|交流候補の本人編集。JSON文字列。AI候補のIDなら上書き、`{"deleted":true}` で非表示、空文字で元のAI候補に戻す。`u-` で始まるIDは本人が追加した候補|
+|`prompt:event.<id>`|自分の予定（懇親会・待ち合わせ・移動など）。JSON文字列 `{title,date,start,end,place,note,contactId}`。削除は `{"deleted":true}`|
+|`prompt:trip`|到着・出発。JSON文字列 `{arriveDate,arriveTime,departDate,departTime}`（空欄は制限なし）。範囲外の聴講予定・自分の予定に印を付ける|
+|`prompt:picks.<id>`|あとから取り込んだAIの追加候補。JSON文字列 `{title,items:[{id,reason,tier}],importedAt}`。空文字で削除。本人の注目・聴講予定には変換しない|
 
 交流候補は人ごとに最後の書き込みが優先されます（メモのような両版保持はしません）。将来専用の種別を設ける場合は保存形式のバージョンを上げて扱ってください。
 
 次の値は端末ごとの表示上の便宜で、ユーザー状態・同期・書き出しJSONには含めません：`localStorage['cn.ui.<学会ID>']`（表示中の画面・絞り込み・並び順・開いていた演題・スクロール位置。URLの `#` にも同じ内容を書く）、`localStorage['cn.lastExport.<学会ID>']`（この端末で最後にJSONを書き出した時刻）。
+
+### 追加候補の取り込み形式
+
+AI連携の「追加の候補を取り込む」に貼るJSONです。アプリの「依頼文をコピー」で同じ形式を指示できます。この学会の `conferenceId` 以外は拒否し、存在しない演題番号は除外します（最大500件、理由は600字まで）。
+
+```json
+{"format":"conference-navigator-picks","conferenceId":"<学会ID>","title":"追加候補（観点）","items":[{"presentationId":"<演題番号>","reason":"<要旨に基づく理由>","tier":"A"}]}
+```
 
 `build` は埋め込みデータに `build.builtAt`（分単位・タイムゾーン付きの生成時刻）を追加します。入力JSONには書き戻しません。
 
