@@ -292,3 +292,65 @@ test('persistent storage is requested on the first change, not at load, and can 
   await x.click('persist');assert.equal(asked,2);assert.ok(x.el('#toast').textContent.includes('消去されにくい保存に設定されました'));
   const none=boot();await none.view('sync');assert.ok(none.el('#content').innerHTML.includes('このブラウザでは確認できません'));await none.click('persist');assert.ok(none.el('#toast').textContent.includes('設定できません'));
 });
+function posterData(){const data=JSON.parse(JSON.stringify(fixture));const s=data.sessions.find(x=>x.id==='S-B');s.format='poster';s.title='架空ポスター枠';for(const t of data.talks)if(t.sessionId==='S-B')delete t.presentationType;const t5=data.talks.find(t=>t.id==='T005');t5.id='T010';return data}
+test('posters marked by a format field on the session get the type filter, no mutual clash and a board-order route',async()=>{
+  const x=boot(null,{data:posterData()});assert.equal(x.el('#ptype').hidden,false);
+  for(const id of ['T010','T004','T001'])await x.click('flag',id,{kind:'planned'});await x.view('schedule');let html=x.el('#content').innerHTML;
+  assert.ok(html.includes('ポスター巡回リスト（掲示番号順・2件）'));const route=html.slice(html.indexOf('poster-route'));assert.ok(route.indexOf('data-route="T004"')<route.indexOf('data-route="T010"'));
+  assert.ok(!html.includes('重複：T010'));assert.ok(html.includes('重複：T004'),'oral and poster still clash');
+  await x.click('flag','T004',{kind:'done'});assert.ok(x.el('#content').innerHTML.includes('見た 1 / 2 件'));assert.equal(x.state().registers['done:T004'].value,true);
+  x.change('ptype','oral');assert.ok(!x.el('#content').innerHTML.includes('poster-route'));
+});
+test('own events and a travel window: overlaps with plans, outside-window marks, edit, validation and delete',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.analysis={recommendations:{networking:{people:[{id:'p1',name:'Synthetic Person',presentationIds:['T001'],opportunity:'Poster hall'}]}}};
+  const x=boot(null,{data});await x.click('flag','T001',{kind:'planned'});await x.view('schedule');assert.ok(x.el('#content').innerHTML.includes('自分の予定（0件）'));
+  await x.click('add-event');assert.ok(x.el('#dialogBody').innerHTML.includes('data-form="event"'));
+  x.submit('event',{title:'Lunch with lab',date:'2099-06-01',start:'09:10',end:'09:00',place:'',note:'',contactId:''});assert.ok(x.el('#toast').textContent.includes('時刻を確認'));
+  x.submit('event',{title:'Lunch with lab',date:'2099-06-01',start:'09:10',end:'09:30',place:'Cafe',note:'',contactId:''});let html=x.el('#content').innerHTML;
+  assert.ok(html.includes('Lunch with lab'));assert.ok(html.includes('聴講予定と重複：T001 10分'));assert.ok(html.includes('自分の予定と重複：Lunch with lab'));
+  x.submit('trip',{arriveDate:'2099-06-01',arriveTime:'12:00',departDate:'',departTime:''});html=x.el('#content').innerHTML;assert.ok(html.includes('到着前・出発後の予定です'));assert.ok(html.includes('参加期間：2099-06-01 12:00'));
+  const id=Object.keys(x.state().registers).find(k=>k.startsWith('prompt:event.')).slice('prompt:event.'.length);
+  await x.click('edit-event',id);assert.ok(x.el('#dialogBody').innerHTML.includes('value="Lunch with lab"'));
+  await x.view('networking');await x.click('person-event','p1');assert.ok(x.el('#dialogBody').innerHTML.includes('Synthetic Personさんと会う'));assert.ok(x.el('#dialogBody').innerHTML.includes('Poster hall'));
+  await x.view('schedule');x.confirm(false);await x.click('delete-event',id);assert.ok(x.el('#content').innerHTML.includes('Lunch with lab'));x.confirm(true);await x.click('delete-event',id);assert.ok(!x.el('#content').innerHTML.includes('Lunch with lab'));
+  assert.equal(x.state().registers['attention:T001'],undefined);
+});
+test('printable day sheet lists talks, poster sessions in board order with checkboxes, and own events by time',async()=>{
+  const x=boot(null,{data:posterData()});let printed=0;x.context.window.print=()=>printed++;
+  for(const id of ['T010','T004','T001'])await x.click('flag',id,{kind:'planned'});await x.click('flag','T004',{kind:'done'});
+  await x.view('schedule');x.submit('event',{title:'Evening meetup',date:'2099-06-01',start:'18:00',end:'',place:'Lobby',note:'',contactId:''});
+  await x.click('plan-sheet');const html=x.el('#content').innerHTML;
+  assert.ok(html.includes('<table class="sheet">'));assert.ok(html.indexOf('T001')<html.indexOf('架空ポスター枠'));assert.ok(html.indexOf('架空ポスター枠')<html.indexOf('Evening meetup'));
+  assert.ok(html.includes('☑ <b>T004</b>'));assert.ok(html.includes('☐ <b>T010</b>'));assert.ok(html.indexOf('T004</b>')<html.indexOf('T010</b>'));
+  await x.click('print-plan');assert.equal(printed,1);
+});
+test('extra AI candidates import as display-only picks with reasons, reject other conferences and can be removed',async()=>{
+  const x=boot();await x.view('ai');assert.ok(x.el('#content').innerHTML.includes('追加の候補を取り込む'));
+  await x.click('picks-prompt');assert.ok(x.copied.at(-1).includes('"format":"conference-navigator-picks"'));assert.ok(x.copied.at(-1).includes('synthetic-demo'));
+  x.el('#picksInput').value=JSON.stringify({format:'conference-navigator-picks',conferenceId:'other',items:[{presentationId:'T002',reason:'x'}]});await x.click('picks-import');assert.ok(x.el('#toast').textContent.includes('この学会の候補ではありません'));
+  assert.ok(!Object.keys(x.state().registers).some(k=>k.startsWith('prompt:picks.')));
+  x.el('#picksInput').value='```json\n'+JSON.stringify({format:'conference-navigator-picks',conferenceId:'synthetic-demo',title:'Method view',items:[{presentationId:'T002',reason:'Synthetic reason <b>',tier:'A'},{presentationId:'X999',reason:'missing'}]})+'\n```';
+  await x.click('picks-import');assert.ok(x.el('#toast').textContent.includes('1件の候補を取り込みました'));assert.ok(x.el('#content').innerHTML.includes('Method view（1件'));
+  await x.view('talks');x.change('bookmark','picks');let html=x.el('#content').innerHTML;assert.ok(html.includes('data-talk="T002"'));assert.ok(!html.includes('data-talk="T001"'));assert.ok(html.includes('追加候補'));
+  await x.click('open','T002');assert.ok(x.el('#content').innerHTML.includes('追加候補：Method view（A）：Synthetic reason &lt;b&gt;'));
+  assert.equal(x.state().registers['attention:T002'],undefined);assert.equal(x.state().registers['planned:T002'],undefined);
+  await x.view('ai');const id=Object.keys(x.state().registers).find(k=>k.startsWith('prompt:picks.')).slice('prompt:picks.'.length);await x.click('picks-delete',id);
+  await x.view('talks');assert.ok(!x.el('#content').innerHTML.includes('data-talk="T002"'));
+});
+test('related talks list shared authors and similar abstracts, and open the other talk',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));const by=id=>data.talks.find(t=>t.id===id);
+  by('T001').abstract='Relaxation dispersion spectroscopy reveals protein dynamics in synthetic enzymes.';by('T004').abstract='Synthetic enzymes show protein dynamics measured by relaxation dispersion.';
+  by('T006').authors=[{name:'研究者C（架空）',affiliation:'架空大学',presenting:true}];
+  const x=boot(null,{data});await x.view('talks');x.change('date','all');await x.click('open','T001');let html=x.el('#content').innerHTML;
+  assert.ok(html.includes('内容が近い演題'));const rel=html.slice(html.indexOf('class="related"'));assert.ok(rel.includes('T004'));assert.ok(!rel.includes('data-id="T001"'));
+  await x.click('open','T002');html=x.el('#content').innerHTML;const rel2=html.slice(html.indexOf('class="related"'));assert.ok(rel2.includes('同じ著者の発表'));assert.ok(rel2.includes('T006'));assert.ok(rel2.includes('共通：研究者C（架空）'));
+  await x.click('open','T003');assert.ok(!x.el('#content').innerHTML.includes('class="related"'));
+});
+test('topic overview counts the user state per topic and filters the note list, and stays hidden without a topic map',async()=>{
+  const data=JSON.parse(JSON.stringify(fixture));data.analysis={topicMap:{topics:[{id:'tp1',label:'Synthetic topic',summary:'Comparison methods',presentationIds:['T001','T004']}]}};
+  const x=boot(null,{data});assert.equal(x.el('[data-view="topics"]').hidden,false);await x.click('flag','T001',{kind:'attention'});await x.view('topics');
+  let html=x.el('#content').innerHTML;assert.ok(html.includes('Synthetic topic'));assert.ok(html.includes('<div class="meta">★ 注目</div><b>1</b>'));assert.ok(html.includes('<div class="meta">演題</div><b>2</b>'));
+  await x.click('topic-open','tp1');html=x.el('#content').innerHTML;assert.ok(html.includes('data-talk="T001"')&&html.includes('data-talk="T004"'));assert.ok(!html.includes('data-talk="T002"'));assert.ok(x.el('#filterSummary').textContent.includes('トピック：Synthetic topic'));
+  await x.click('clear-topic');assert.ok(x.el('#content').innerHTML.includes('data-talk="T002"'));
+  const plain=boot();assert.equal(plain.el('[data-view="topics"]').hidden,true);
+});

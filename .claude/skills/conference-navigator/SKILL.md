@@ -22,10 +22,12 @@ description: 学会の要旨集PDFから、オフラインで動く個人用の�
 
 `CODEX_START_HERE.md` と `docs/WORKFLOW.md` の手順がそのまま正本。要点だけ書く。
 
+**最低限から始める。** 共通コードの機能（コード・QR受け渡し、保存の警告、自分の予定、ポスター巡回リスト、関連演題、トピック画面、追加候補の取り込みなど）は再生成すれば自動で入り、学会ごとの追加作業は要らない。手間とAIの作業量がかかるのは学会ごとのデータづくりなので、最初は公式情報・関心・おすすめ・予定（下の1〜7）だけで完成させる。予習カード（`preparationCards`）、交流候補（`networking`）、要旨を読んだ推薦理由の書き直し、追加候補のJSONは、ユーザーが希望したときに作る。最初に「最低限の内容」と「あとから足せるもの（目安の手間つき）」を示して選んでもらう。
+
 1. `prepare` で個人作業先を作る（既存の作業先に再実行しない。PDFが変わったら別の作業先）。
 2. `prompts/01_parse_pdf.md` → `conference.json`（公式情報だけ。全著者・時刻・ページを原本で照合し、未確認は `needs_review` のまま）。
 3. `prompts/02_map_topics.md` → `topic_map.json` を示し、ユーザーの関心と参加条件を聞いて `user_interest.json`。返答がないことを同意として扱わない。
-4. `prompts/03_select_presentations.md` → `recommendations.json`（AIおすすめ。予習カード `preparationCards` と交流候補 `networking` も任意で）。ユーザーの確認を待つ。
+4. `prompts/03_select_presentations.md` → `recommendations.json`（AIおすすめ。予習カード `preparationCards` と交流候補 `networking` は希望があるときだけ）。ユーザーの確認を待つ。
 5. `prompts/04_build_schedule.md` → `schedule.json`。ポスター等の自由時間は `flexibleBlocks`（`priorityIds`→`additionalIds` の順がアプリのポスター優先順位案になる）、終了時刻が未確定の予定は `supplementaryEvents`。
 6. `compose` → `build --render-assets --versioned-copy`。原本照合が残る暫定版は両方に `--allow-unverified` を付け、その旨を報告する。
 7. 生成HTMLを模擬DOMや実ブラウザで確認し、作業先の `validation.md` に件数・確認済み・未確認・実機確認の範囲を書く。
@@ -39,6 +41,7 @@ description: 学会の要旨集PDFから、オフラインで動く個人用の�
 - AIおすすめ・本人のスター・聴講予定・聴講済み・予習状況・交流候補の本人編集は互いに独立。AI案を再生成しても本人の選択は上書きされない。
 - 保存はブラウザ内（オフライン可）。PCのChrome／Edgeでは別名の版を開いても引き継がれる。スマホの受け渡しコピーやFirefoxでは引き継がれないことがあるので、JSONの書き出し・取り込みで移す。HTMLのコピーだけではメモは移らない。
 - スマホで古い版が開かれ続けるときは、日時の新しい `index-YYYYMMDD-HHMM.html` を開く。見出し下の「生成 …」で版を確かめられる。
+- 「聴講予定」の上部で自分の予定と到着・出発を登録でき、ポスターは掲示番号順の巡回リストになる。「印刷用の予定表」で紙にできる。演題を開くと同じ著者・内容の近い演題が出る。トピックマップがあれば「トピック」画面がある。AI連携の「追加の候補を取り込む」で、AIにあとから選んでもらった候補を作り直さずに足せる。
 - 選択（注目・聴講予定・予習状況・優先度など）だけなら、「保存・受け渡し」の短いコード・QRで移せる。PCでQRを表示し、スマホのカメラで読んだ文字列をアプリに貼り付けて「内容を確認」→「取り込む」。メモはJSONで移す。保存が残らない開き方を検知すると、ダッシュボードに警告が出る。
 
 ## 共通コードへの反映
