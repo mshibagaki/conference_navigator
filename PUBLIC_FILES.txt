@@ -1,8 +1,12 @@
 # Reviewed reusable code, contracts, prompts, and entirely synthetic examples only.
+.claude/skills/conference-navigator/SKILL.md
+.claude/skills/conference-navigator/references/change-loop.md
+.claude/skills/conference-navigator/references/post-conference.md
 .githooks/pre-commit
 .github/workflows/checks.yml
 .gitignore
 AGENTS.md
+CLAUDE.md
 CODEX_START_HERE.md
 PUBLIC_FILES.txt
 README.md
