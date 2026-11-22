@@ -16,6 +16,8 @@
 
 ## Workflow
 
+全ポスターの要旨を個別評価し、全件採点・ランキング・巡回ガイドを作る作業は、明示的に依頼された場合のオプションです。新しい学会の初回は公式情報の抽出・照合から始め、全件の評価は開始しません。実施時は [任意の全ポスター評価](docs/WORKFLOW.md#任意の全ポスター評価) を参照してください。
+
 1. `prompts/01_parse_pdf.md` に従い公式情報だけを `conference.json` に整理する。推薦やHTML生成は行わない。全著者・冊子／PDFページ・時刻・枠を原本で照合する。
 2. `prompts/02_map_topics.md` に従い `topic_map.json` を提示し、ユーザーの入力を `user_interest.json` に保存する。関心確認の返答がないことを同意と扱わない。
 3. `prompts/03_select_presentations.md` で `recommendations.json` を作成し、理由をdirect/method/careerで示す。ユーザーの候補確認を待ち、AIおすすめと自分のスターを混同しない。

@@ -8,6 +8,8 @@
 
 作業先はリポジトリ外です。例として `/path/to/private-conference`、Windowsなら `C:\Users\...\Documents\private-conference`。OneDriveを使う場合も、共通コードのGitフォルダと個人用アプリのフォルダは分けます。
 
+全ポスターの要旨を読み、全件採点や詳細な巡回ガイドを作る作業は初回の対象外です。利用者が明示的に希望した場合は [任意の全ポスター評価](docs/WORKFLOW.md#任意の全ポスター評価) へ進みます。
+
 ## 実行手順
 
 1. `python -m conference_navigator prepare --pdf INPUT.pdf --workspace PRIVATE_DIR`
