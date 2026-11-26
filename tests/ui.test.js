@@ -178,9 +178,9 @@ test('tag select is gone; custom tags can be added, edited and used as shorthand
   const z=boot(null,{state:legacy});await z.view('free');await z.click('edit-note',op.id);assert.ok(z.el('#dialogBody').innerHTML.includes('【アイデア】\nlegacy'));
   z.submit('edit',{title:'t',text:'【アイデア】\nlegacy'});const tip=Object.values(z.state().operations).find(o=>o.parents.includes(op.id));assert.equal(tip.text,'【アイデア】\nlegacy');assert.equal(tip.tag,'');
 });
-test('exported JSON and Markdown names carry a sortable local timestamp; build time is shown when present',async()=>{
+test('exported JSON and Markdown filenames carry sortable timestamps; build time is shown when present',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));data.build={builtAt:'2099-05-31T12:34+09:00'};
-  const x=boot(null,{data});await x.click('json');assert.match(x.downloads.at(-1),/^cn-state\.synthetic-demo\.\d{8}-\d{6}\.export-[\w-]{6}\.json$/);
+  const x=boot(null,{data});await x.click('json');assert.match(x.downloads.at(-1),/^cn-state\.synthetic-demo\.2099-06-01T00-16-00-000Z\.export-[\w-]{6}\.json$/);
   await x.click('markdown');assert.match(x.downloads.at(-1),/^synthetic-demo-notes-\d{8}-\d{6}\.md$/);
   assert.ok(x.el('#subtitle').textContent.includes('生成 2099-05-31 12:34'));
 });
@@ -381,4 +381,43 @@ test('folder connection is two clicked steps and failures name the step and the 
   assert.ok(!c.el('#content').innerHTML.includes('前回の接続：'));assert.equal(c.el('#status').textContent,'フォルダ保存済み');
   // A folder that is already writable links right after choosing it (no extra step).
   const f=sharedFolder(),d=boot(f);await d.click('connect');assert.equal(f.files.size,1);
+});
+
+
+test('space-separated terms match across titles and authors with AND',async()=>{
+  const x=boot();
+  await x.view('talks');
+  x.context.setTimeout=fn=>fn();
+  const search=x.el('#search');
+  const results=query=>{
+    search.value=query;
+    for(const fn of x.handlers.input)fn({target:search});
+    return x.el('#content').innerHTML;
+  };
+  assert.match(results('Ｔ００１　研究者B'),/data-talk="T001"/);
+  assert.match(results('研究者B   T001'),/data-talk="T001"/);
+  assert.doesNotMatch(results('T001 nonexistent'),/data-talk="T001"/);
+});
+test('poster visit style switches independently and clearing wins over an old copy',async()=>{
+  const data=structuredClone(fixture),id='T001',key='prompt:posterVisit.'+id;
+  data.talks[0].presentationType='poster';
+  const x=boot(null,{data});
+  await x.click('open',id);
+  await x.click('poster-visit',id,{visit:'quick'});
+  assert.equal(x.state().registers[key].value,'quick');
+  assert.match(x.el('#content').innerHTML,/data-visit="quick" aria-pressed="true"/);
+  assert.equal(x.state().registers['planned:'+id],undefined);
+  await x.click('poster-visit',id,{visit:'deep'});
+  const saved=x.state();
+  assert.equal(saved.registers[key].value,'deep');
+  assert.equal(saved.registers['tier:'+id],undefined);
+  x.change('bookmark','poster-deep');
+  assert.match(x.el('#content').innerHTML,/data-talk="T001"/);
+  await x.click('poster-visit',id,{visit:'deep'});
+  assert.equal(x.state().registers[key].value,'');
+  const C=require('../web/core'),restored=C.engine(x.state(),'other');
+  restored.merge(saved);
+  assert.equal(restored.state.registers[key].value,'');
+  await x.click('poster-visit','T004',{visit:'quick'});
+  assert.equal(x.state().registers['prompt:posterVisit.T004'],undefined);
 });
