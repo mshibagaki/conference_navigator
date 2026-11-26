@@ -51,7 +51,13 @@
   let drafts={};try{drafts=JSON.parse(localStorage.getItem(DRAFT)||'{}')||{}}catch(e){}
   let folder=null,remembered=null,busy=false,dirty=true,folderTimer=null,epoch=0,seen=new Map(),peers=new Map(),syncError='',lastSaved='',lastRead='',pendingRead=false;
   const selfName='cn-state.'+CONF.id+'.'+actor+'.json',MAX_BYTES=20*1024*1024;
-  const textIndex=new Map(DATA.talks.map(t=>[t.id,[t.id,t.title,...t.authors.map(a=>a.name+' '+a.affiliation)].join(' ').toLowerCase()]));
+  const normalizeSearch=text=>text.normalize('NFKC').toLowerCase();
+  const searchTerms=text=>normalizeSearch(text).trim().split(/\s+/).filter(Boolean);
+  const matchesSearch=(text,terms)=>terms.every(term=>text.includes(term));
+  const textIndex=new Map(DATA.talks.map(t=>[t.id,normalizeSearch([
+    t.id,t.title,t.titleJa,t.kind==='lunch'?'ランチョンセミナー luncheon seminar lunch':'',
+    ...(t.keywords||[]),...t.authors.map(a=>[a.name,a.affiliation].join(' '))
+  ].join(' '))]));
   function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4200)}
   function get(k,id,f=''){return engine.get(k,id,f)}
   function flag(k,id){return get(k,id,false)}
@@ -73,9 +79,25 @@
   function sortByPriority(a,b){return (TIER_RANK[tierOf(a)]??9)-(TIER_RANK[tierOf(b)]??9)||sortTalks(a,b)}
   function sortById(a,b){return a.id.localeCompare(b.id,undefined,{numeric:true,sensitivity:'base'})||sortTalks(a,b)}
   function noteList(id){return allNotes().filter(n=>n.kind==='talk'&&n.talkId===id)}
-  function match(t,kind=bookmark){return kind==='all'||kind==='recommended'&&recommendation(t)?.recommended||kind==='attention'&&flag('attention',t.id)||kind==='planned'&&flag('planned',t.id)||kind==='either'&&(flag('planned',t.id)||flag('attention',t.id))||kind==='done'&&flag('done',t.id)||kind==='missed'&&flag('missed',t.id)||kind==='notes'&&noteList(t.id).length>0||kind==='picks'&&!!picksFor(t.id)}
+  const POSTER_VISIT_LABELS={quick:'立ち寄りたい',deep:'しっかり聴きたい'};
+  function posterVisit(id){
+    const saved=get('prompt','posterVisit.'+id,'');
+    return POSTERS.has(id)&&Object.hasOwn(POSTER_VISIT_LABELS,saved)?saved:'';
+  }
+  function posterVisitBadge(id){
+    const visit=posterVisit(id);
+    return visit?'<span class="badge">'+POSTER_VISIT_LABELS[visit]+'</span>':'';
+  }
+  function posterVisitControls(id){
+    if(!POSTERS.has(id))return '';
+    const current=posterVisit(id);
+    return '<div class="actions" role="group" aria-label="ポスターの訪問スタイル">'+Object.entries(POSTER_VISIT_LABELS)
+      .map(([value,label])=>button('poster-visit',label,id,'data-visit="'+value+'" aria-pressed="'+(current===value)+'"'))
+      .join('')+'</div>';
+  }
+  function match(t,kind=bookmark){return kind==='all'||kind==='poster-quick'&&posterVisit(t.id)==='quick'||kind==='poster-deep'&&posterVisit(t.id)==='deep'||kind==='recommended'&&recommendation(t)?.recommended||kind==='attention'&&flag('attention',t.id)||kind==='planned'&&flag('planned',t.id)||kind==='either'&&(flag('planned',t.id)||flag('attention',t.id))||kind==='done'&&flag('done',t.id)||kind==='missed'&&flag('missed',t.id)||kind==='notes'&&noteList(t.id).length>0||kind==='picks'&&!!picksFor(t.id)}
   function button(action,label,id='',extra=''){return '<button data-action="'+action+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>'}
-  function flags(t){return '<div class="actions">'+['attention','planned','done','missed'].map(k=>button('flag',({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k],t.id,'data-kind="'+k+'" aria-pressed="'+!!flag(k,t.id)+'"')).join('')+'</div>'}
+  function flags(t){return '<div class="actions">'+['attention','planned','done','missed'].map(k=>button('flag',({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k],t.id,'data-kind="'+k+'" aria-pressed="'+!!flag(k,t.id)+'"')).join('')+'</div>'+posterVisitControls(t.id)}
   function pdfLink(page,label){return page?'<a href="#" data-action="pdf" data-page="'+Number(page)+'">'+esc(label||'PDF p.'+page)+'</a>':''}
   function showDialog(title,html){$('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=html;if(!$('#dialog').open)$('#dialog').showModal();growAll()}
   function grow(el){if(el?.tagName==='TEXTAREA'){el.style.height='auto';el.style.height=Math.max(el.scrollHeight,170)+'px'}}
@@ -98,7 +120,7 @@
     if(s.day==='all'||CONF.dates.includes(s.day))day=s.day;
     if(one(s.ptype,['all','oral','poster']))ptype=s.ptype;
     if(one(s.order,['time','id','priority']))order=s.order;
-    if(one(s.bookmark,['all','recommended','attention','planned','either','done','missed','notes','picks']))bookmark=s.bookmark;
+    if(one(s.bookmark,['all','recommended','attention','planned','either','done','missed','notes','picks','poster-quick','poster-deep']))bookmark=s.bookmark;
     if(sessionMap.has(s.session)&&(day==='all'||sessionMap.get(s.session).date===day))session=s.session;
     if(one(s.prepScope,['oral','poster','deep','all']))prepScope=s.prepScope;
     if(s.prepDay==='all'||CONF.dates.includes(s.prepDay))prepDay=s.prepDay;
@@ -139,7 +161,7 @@
     handoffCode=C.encodeHandoff(engine.state,TALK_IDS);const regs=C.handoffRegisters(engine.state),on=k=>regs.filter(r=>r.field===k&&r.value===true).length;
     let qr='';if(typeof CNQR!=='undefined'){try{const sym=CNQR.encode(handoffCode,{ecl:'L'});qr=CNQR.svg(sym,'選択の受け渡しコード')+(sym.version>30?'<p class="warning">とても細かいQRコードです。PCの画面いっぱいに表示し、カメラを近づけて読み取ってください。読み取れない場合は、下のコードをコピーして送るか、JSONで受け渡してください。</p>':sym.version>20?'<p class="meta">細かいQRコードです。画面を明るくし、カメラを近づけて読み取ってください。</p>':'')}catch(e){qr='<p class="warning">コードが長いためQRコードにできません。下のコードをコピーして送るか、JSONで受け渡してください。</p>'}}
     const summary='★ 注目 '+on('attention')+'件・聴講予定 '+on('planned')+'件・聴講済み '+on('done')+'件・見送り '+on('missed')+'件・予習 '+regs.filter(r=>r.field==='preparation'&&r.value!=='unread').length+'件・優先度 '+regs.filter(r=>r.field==='tier').length+'件（解除の記録を含め '+regs.length+' 操作）';
-    showDialog('選択を別の端末へ移す',(regs.length?'':'<p class="warning">まだ移す選択がありません。</p>')+'<p class="meta">'+esc(summary)+'</p>'+qr+'<ol class="meta"><li>受け取る端末のカメラでQRコードを読み取り、表示された文字列をコピーします（または下のコードをコピーして送ります）。</li><li>受け取る端末でこのアプリを開き、「保存・受け渡し」の「受け取ったコード」に貼り付けて「内容を確認」を押します。</li></ol><textarea readonly class="handoff-code" id="handoffOutput">'+esc(handoffCode)+'</textarea><div class="actions">'+button('handoff-copy','コードをコピー')+'</div><p class="meta">メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p>');
+    showDialog('選択を別の端末へ移す',(regs.length?'':'<p class="warning">まだ移す選択がありません。</p>')+'<p class="meta">'+esc(summary)+'</p>'+qr+'<ol class="meta"><li>受け取る端末のカメラでQRコードを読み取り、表示された文字列をコピーします（または下のコードをコピーして送ります）。</li><li>受け取る端末でこのアプリを開き、「保存・受け渡し」の「受け取ったコード」に貼り付けて「内容を確認」を押します。</li></ol><textarea readonly class="handoff-code" id="handoffOutput">'+esc(handoffCode)+'</textarea><div class="actions">'+button('handoff-copy','コードをコピー')+'</div><p class="meta">ポスターの訪問スタイル、メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p>');
   }
   function checkHandoff(){
     const text=$('#handoffInput')?.value||handoffDraft;
@@ -183,7 +205,7 @@
     const list=DATA.talks.filter(t=>onDay(t)&&flag('planned',t.id)&&ptypeOf(t)==='poster').sort(sortById);if(!list.length)return '';
     const groups=new Map();for(const t of list){if(!groups.has(t.sessionId))groups.set(t.sessionId,[]);groups.get(t.sessionId).push(t)}
     return '<details class="goals poster-route" open><summary>ポスター巡回リスト（掲示番号順・'+list.length+'件）</summary><p class="meta">番号順に回ると移動が短くなります。見たら「見た」を押すと聴講済みになります。</p>'+[...groups].map(([sid,ts])=>{const s=sessionMap.get(sid)||{},seen=ts.filter(t=>flag('done',t.id)).length;
-      return '<div class="poster-block"><h3>'+esc((s.date||ts[0].date)+' '+(s.start||start(ts[0]))+'–'+(s.end||end(ts[0]))+' '+(s.title||sid))+'</h3><p class="meta">'+esc(room(ts[0]))+' / 見た '+seen+' / '+ts.length+' 件</p><ol class="route-list">'+ts.map(t=>'<li data-route="'+esc(t.id)+'"><span class="code">'+esc(t.id)+'</span> '+esc(t.title.length>60?t.title.slice(0,60)+'…':t.title)+' '+button('flag','見た',t.id,'data-kind="done" aria-pressed="'+!!flag('done',t.id)+'"')+button('open','開く',t.id)+'</li>').join('')+'</ol></div>'}).join('')+'</details>';
+      return '<div class="poster-block"><h3>'+esc((s.date||ts[0].date)+' '+(s.start||start(ts[0]))+'–'+(s.end||end(ts[0]))+' '+(s.title||sid))+'</h3><p class="meta">'+esc(room(ts[0]))+' / 見た '+seen+' / '+ts.length+' 件</p><ol class="route-list">'+ts.map(t=>'<li data-route="'+esc(t.id)+'"><span class="code">'+esc(t.id)+'</span> '+esc(t.title.length>60?t.title.slice(0,60)+'…':t.title)+' '+posterVisitBadge(t.id)+button('flag','見た',t.id,'data-kind="done" aria-pressed="'+!!flag('done',t.id)+'"')+button('open','開く',t.id)+'</li>').join('')+'</ol></div>'}).join('')+'</details>';
   }
   function renderSheet(){
     const days=day==='all'?CONF.dates:[day],p=n=>String(n).padStart(2,'0'),d0=new Date();
@@ -243,6 +265,7 @@
   function renderFilters(){
     $('#filters').hidden=!['talks','schedule'].includes(view);
     $('#date').innerHTML='<option value="all" '+(day==='all'?'selected':'')+'>全日程</option>'+CONF.dates.map(d=>'<option value="'+esc(d)+'" '+(day===d?'selected':'')+'>'+esc(d)+'</option>').join('');
+    $('#posterVisitQuick').hidden=$('#posterVisitDeep').hidden=!POSTERS.size;
     $('#bookmark').value=view==='schedule'?'planned':bookmark;$('#bookmark').disabled=view==='schedule';
     $('#ptype').hidden=!hasTypes;$('#ptype').value=ptype;$('#sort').value=order;
     $('#session').innerHTML='<option value="">'+(day==='all'?'全日程のすべての枠':'この日のすべての枠')+'</option>'+DATA.sessions.filter(s=>day==='all'||s.date===day).map(s=>'<option value="'+esc(s.id)+'" '+(session===s.id?'selected':'')+'>'+esc((day==='all'?s.date.slice(5)+' ':'')+s.start+' '+s.roomId+' '+s.title)+'</option>').join('');
@@ -315,8 +338,9 @@
   }
   function renderTalks(){
     const kind=view==='schedule'?'planned':bookmark,byTime=order==='time',sorter=order==='id'?sortById:order==='priority'?sortByPriority:sortTalks;
+    const terms=searchTerms(query);
     const topicObj=topicById.get(topicId),topicSet=topicObj?new Set(topicObj.presentationIds):null;
-    let rows=DATA.talks.filter(t=>onDay(t)&&(ptype==='all'||ptypeOf(t)===ptype)&&(!session||t.sessionId===session)&&(!topicSet||topicSet.has(t.id))&&match(t,kind)&&(!query||textIndex.get(t.id).includes(query))).sort(sorter);
+    let rows=DATA.talks.filter(t=>onDay(t)&&(ptype==='all'||ptypeOf(t)===ptype)&&(!session||t.sessionId===session)&&(!topicSet||topicSet.has(t.id))&&match(t,kind)&&matchesSearch(textIndex.get(t.id),terms)).sort(sorter);
     if(forcedId&&!rows.some(t=>t.id===forcedId)){const t=talkMap.get(forcedId);if(t)rows.push(t);rows.sort(sorter)}
     const all=rows.slice(),shown=rows.slice(0,limit),notesByTalk=new Map(allNotes().filter(n=>n.kind==='talk').map(n=>[n.talkId,true]));
     $('#filterSummary').textContent=(topicObj?'トピック：'+(topicObj.label||topicObj.id)+' · ':'')+(session?'この枠の全演題 · ':'')+rows.length+'件'+(session?'（枠の絞り込み中）':'')+' · '+({time:'時間順',id:'演題番号順',priority:'優先度順（S→C、同順位は時間順）'})[order];
@@ -329,7 +353,7 @@
       if(byTime&&day==='all'&&previous?.date!==t.date)html+='<h3 class="day-heading">'+esc(t.date)+'</h3>';
       if(byTime&&view==='schedule'&&previous&&previous.date===t.date&&previous.roomId!==t.roomId){const before=C.minute(end(previous)),after=C.minute(start(t)),gap=before===null||after===null?NaN:after-before;html+='<div class="transfer">会場移動　'+esc(room(previous))+' → '+esc(room(t))+(Number.isFinite(gap)?' / '+(gap>=0?'空き '+gap+'分':'時刻重複'):'')+' '+button('maps','会場図',t.roomId)+'</div>'}
       const collisions=view==='schedule'?all.filter(x=>x.id!==t.id&&clash(t,x)>0):[];
-      html+='<article class="card" data-talk="'+esc(t.id)+'"><div class="talk-heading"><div><div class="time">'+esc(range(t))+'</div><div class="meta">'+esc(room(t))+'</div><div class="code">'+esc(t.id)+'</div></div><div><button class="open-talk" data-action="open" data-id="'+esc(t.id)+'" aria-expanded="'+(openId===t.id)+'">'+esc(t.title)+'</button><div class="meta">'+esc(t.authors.map(a=>(a.presenting?'○':'')+a.name+(a.affiliation?'（'+a.affiliation+'）':'')).join('、'))+'</div><div>'+['attention','planned','done','missed'].filter(k=>flag(k,t.id)).map(k=>'<span class="badge">'+({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k]+'</span>').join('')+(recommendation(t)?.recommended?'<span class="badge">AIおすすめ</span>':'')+(notesByTalk.has(t.id)?'<span class="badge">メモあり</span>':'')+(picksFor(t.id)?'<span class="badge">追加候補</span>':'')+'<span class="badge">優先度 '+esc(get('tier',t.id,baseline(t,'tier')||'B'))+'</span>'+(t.recommendation?.scores?'<span class="badge" title="'+esc(Object.entries(t.recommendation.scores).map(([k,v])=>k+' '+v+'/5').join(' / '))+'">関心スコア '+Object.values(t.recommendation.scores).reduce((a,b)=>a+b,0)+'/'+(Object.keys(t.recommendation.scores).length*5)+'</span>':'')+'</div></div></div>';
+      html+='<article class="card" data-talk="'+esc(t.id)+'"><div class="talk-heading"><div><div class="time">'+esc(range(t))+'</div><div class="meta">'+esc(room(t))+'</div><div class="code">'+esc(t.id)+'</div></div><div><button class="open-talk" data-action="open" data-id="'+esc(t.id)+'" aria-expanded="'+(openId===t.id)+'">'+esc(t.title)+'</button><div class="meta">'+esc(t.authors.map(a=>(a.presenting?'○':'')+a.name+(a.affiliation?'（'+a.affiliation+'）':'')).join('、'))+'</div><div>'+['attention','planned','done','missed'].filter(k=>flag(k,t.id)).map(k=>'<span class="badge">'+({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k]+'</span>').join('')+(recommendation(t)?.recommended?'<span class="badge">AIおすすめ</span>':'')+(notesByTalk.has(t.id)?'<span class="badge">メモあり</span>':'')+(picksFor(t.id)?'<span class="badge">追加候補</span>':'')+posterVisitBadge(t.id)+'<span class="badge">優先度 '+esc(get('tier',t.id,baseline(t,'tier')||'B'))+'</span>'+(t.recommendation?.scores?'<span class="badge" title="'+esc(Object.entries(t.recommendation.scores).map(([k,v])=>k+' '+v+'/5').join(' / '))+'">関心スコア '+Object.values(t.recommendation.scores).reduce((a,b)=>a+b,0)+'/'+(Object.keys(t.recommendation.scores).length*5)+'</span>':'')+'</div></div></div>';
       if(collisions.length)html+='<div class="warning">重複：'+collisions.map(x=>esc(x.id)+' '+clash(t,x)+'分').join(' / ')+'</div>';
       if(view==='schedule'){const evs=myEvents().filter(ev=>ev.date===t.date&&overlapMin(ev,t)>0);if(evs.length)html+='<div class="warning">自分の予定と重複：'+evs.map(ev=>esc(ev.title)).join(' / ')+'</div>';if(outsideTrip(t.date,start(t),end(t)))html+='<div class="warning">到着前・出発後の予定です</div>'}
       if(t.source?.status!=='verified')html+=reviewMark(t);
@@ -347,7 +371,7 @@
     return '<details class="goals poster-plan" open><summary>ポスター選定：AIの優先順位案（自分の聴講予定とは別）</summary><p class="meta">順位はAIの提案です。行ってみたいポスターを「✓ 聴講予定」に追加すると、下の一覧に自分の予定として表示されます。</p>'+blocks.map(b=>{
       const ids=[...(b.priorityIds||[]).map(id=>[id,'優先']),...(b.additionalIds||[]).map(id=>[id,'時間があれば'])].filter(([id])=>talkMap.has(id));
       const planned=DATA.talks.filter(t=>t.sessionId===(b.sessionId||talkMap.get(ids[0]?.[0])?.sessionId)&&flag('planned',t.id)).length;
-      return '<div class="poster-block"><h3>'+esc(b.date+' '+b.start+'–'+b.end+' '+b.title)+'</h3><p class="meta">'+esc(b.note||'')+' / この枠で聴講予定のポスター：'+planned+'件</p><ol class="poster-rank">'+ids.map(([id,label])=>{const t=talkMap.get(id),p=prepMap.get(id);return '<li><div><span class="code">'+esc(id)+'</span> <span class="badge">'+label+'</span>'+(p?.priorityLabel?'<span class="badge">'+esc(p.priorityLabel)+'</span>':'')+(flag('attention',id)?'<span class="badge">★ 注目</span>':'')+'</div><div>'+esc(t.title)+'</div>'+(p?.summary?'<div class="meta">'+esc(p.summary)+'</div>':'')+abstractDetails(t)+'<div class="actions">'+button('flag','✓ 聴講予定',id,'data-kind="planned" aria-pressed="'+!!flag('planned',id)+'"')+button('open','要旨・メモを開く',id)+'</div></li>'}).join('')+'</ol></div>'}).join('')+'</details>';
+      return '<div class="poster-block"><h3>'+esc(b.date+' '+b.start+'–'+b.end+' '+b.title)+'</h3><p class="meta">'+esc(b.note||'')+' / この枠で聴講予定のポスター：'+planned+'件</p><ol class="poster-rank">'+ids.map(([id,label])=>{const t=talkMap.get(id),p=prepMap.get(id);return '<li><div><span class="code">'+esc(id)+'</span> <span class="badge">'+label+'</span>'+posterVisitBadge(id)+(p?.priorityLabel?'<span class="badge">'+esc(p.priorityLabel)+'</span>':'')+(flag('attention',id)?'<span class="badge">★ 注目</span>':'')+'</div><div>'+esc(t.title)+'</div>'+(p?.summary?'<div class="meta">'+esc(p.summary)+'</div>':'')+abstractDetails(t)+'<div class="actions">'+button('flag','✓ 聴講予定',id,'data-kind="planned" aria-pressed="'+!!flag('planned',id)+'"')+button('open','要旨・メモを開く',id)+'</div></li>'}).join('')+'</ol></div>'}).join('')+'</details>';
   }
   // Unverified sources get a quiet per-card mark; the explanation is shown once above the list.
   function reviewMark(t){const src=t.source||{},label=(src.status==='inferred'?'推定値を含む':'原本未照合')+(src.timeStatus==='verified'?' · 時刻は照合済み':'');return '<div class="meta review-mark" title="'+esc((src.reviewNotes||[]).join(' / ')||src.status||'出典未確認')+'">'+label+'</div>'}
@@ -405,11 +429,11 @@
     showDialog('コピー用テキスト','<p class="meta">この開き方では自動でコピーできませんでした。下の欄を長押しして「すべて選択」→「コピー」してください。</p><textarea readonly class="copy-fallback">'+esc(text)+'</textarea>');
   }
   function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
-  // Local time in file names so the newest export sorts last and is easy to spot.
+  // Local time in Markdown filenames.
   function fileStamp(d=new Date()){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
   function markExport(){try{localStorage.setItem(EXPORT_KEY,new Date().toISOString())}catch(e){}if(view==='dashboard')render()}
   function payload(){return {exportedAt:new Date().toISOString(),state:engine.state}}
-  async function exportJSON(share=false){const text=JSON.stringify(payload(),null,2),name='cn-state.'+CONF.id+'.'+fileStamp()+'.export-'+C.uid().slice(0,6)+'.json';
+  async function exportJSON(share=false){const snapshot=payload(),text=JSON.stringify(snapshot,null,2),name='cn-state.'+CONF.id+'.'+snapshot.exportedAt.replace(/[:.]/g,'-')+'.export-'+C.uid().slice(0,6)+'.json';
     if(share&&typeof File!=='undefined'&&navigator.canShare){const file=new File([text],name,{type:'application/json'});if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'学会メモJSON'});markExport();return}catch(e){if(e.name==='AbortError')return}}}
     download(name,text,'application/json');markExport();toast('JSONを保存しました。OneDriveの受け渡しフォルダへ移動してください');
   }
@@ -432,7 +456,7 @@
     showDialog(({time:'発表時刻',note:'コメント・タグ',focus:'注目ポイント',question:'質問案'})[type]+'を編集','<form data-form="edit">'+html+'<div class="actions"><button class="primary">保存</button>'+button('cancel-edit','キャンセル')+'</div></form>');
     if(draft)for(const [key,val] of Object.entries(draft)){const input=$('#dialogBody').querySelector('[name="'+key+'"]');if(input)input.value=val}growAll();
   }
-  function renderSync(){const compatible=typeof window.showDirectoryPicker==='function';$('#content').innerHTML='<h2>保存・受け渡し</h2><p>注目・聴講予定の追加と解除は、各演題への新しい操作を採用します。コメントの編集は履歴を保存し、同時編集で内容が分かれた場合は両方を残します。</p><article class="card"><h3>この端末の保存</h3>'+storageRisks.map(r=>'<p class="warning">'+esc(r)+'</p>').join('')+'<p class="meta">ブラウザ内の保存：'+esc(persistLabel)+'</p><div class="actions">'+button('persist','消去されにくくするよう依頼')+'</div><p class="meta">ブラウザ内の保存は、容量不足や閲覧データの削除で消えることがあります。定期的にJSONを書き出してください。</p></article><article class="card"><h3>選択だけを短いコード・QRで移す</h3><p>★注目・聴講予定・聴講済み・見送り・予習状況・優先度を短い文字列（コード）にして、別の端末へ移します。両方の端末で同じ演題を変えた場合は、新しい操作が残ります。</p><p class="meta">メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p><div class="actions">'+button('handoff-show','この端末のコードとQRを表示')+'</div><label>受け取ったコード<textarea id="handoffInput" class="handoff-code" placeholder="CN2: で始まるコードを貼り付け">'+esc(handoffDraft)+'</textarea></label><div class="actions">'+button('handoff-check','内容を確認')+'</div></article><article class="card"><h3>PC：OneDriveのローカルフォルダ</h3><p>Chrome／Edgeで、PCに同期済みのOneDriveフォルダを選び、読み書きを許可します。HTMLを開いている間に、保存後約1.5秒で書き込み、約10秒ごとに読み込みます。</p><div class="actions">'+button('connect',compatible?'フォルダを選択':'自動連携はこのブラウザでは利用できません','',''+(!compatible?'disabled':''))+(remembered&&!folder?button('resume','前回のフォルダへ再接続'):'')+button('cycle','今すぐ保存・読み込み','',folder?'':'disabled')+button('disconnect','連携を停止')+'</div>'+(connectProblem&&!folder?'<p class="warning">前回の接続：'+esc(connectProblem)+'<br><span class="meta">'+esc(connectDetail)+'</span> '+button('connect-help','詳しく見る')+'</p>':'')+'<div id="syncStatus" class="focus"></div>'+peerListHTML()+'<p class="meta">フォルダ：'+esc(folder?.name||remembered?.name||'未選択')+'<br>保存先：'+esc(selfName)+'</p><p>フォルダ保存とOneDriveへの転送完了は別です。端末を切り替える前にOneDrive側の同期完了を確認してください。ページを閉じると連携は止まります。</p></article><article class="card"><h3>iPhone／iPad：JSONを手動で受け渡し</h3><p>OneDriveアプリにログインし、「ファイル」アプリでOneDriveを有効にします。入力可能なブラウザ環境でHTMLを開き、JSONを同じフォルダへ保存・取り込みします。ファイルアプリのHTMLプレビューでは入力できない場合があります。</p><div class="actions">'+button('share-json','JSONを共有・ファイルに保存')+button('json','JSONを書き出し')+'<label><input id="importJSON" type="file" multiple accept="application/json,.json">JSONを取り込み・マージ</label></div></article><p class="warning">PDF・要旨・作成したHTML・メモJSONは個人用です。公開リポジトリやGitHubのIssueへ貼り付けないでください。</p>'}
+  function renderSync(){const compatible=typeof window.showDirectoryPicker==='function';$('#content').innerHTML='<h2>保存・受け渡し</h2><p>注目・聴講予定の追加と解除は、各演題への新しい操作を採用します。コメントの編集は履歴を保存し、同時編集で内容が分かれた場合は両方を残します。</p><article class="card"><h3>この端末の保存</h3>'+storageRisks.map(r=>'<p class="warning">'+esc(r)+'</p>').join('')+'<p class="meta">ブラウザ内の保存：'+esc(persistLabel)+'</p><div class="actions">'+button('persist','消去されにくくするよう依頼')+'</div><p class="meta">ブラウザ内の保存は、容量不足や閲覧データの削除で消えることがあります。定期的にJSONを書き出してください。</p></article><article class="card"><h3>選択だけを短いコード・QRで移す</h3><p>★注目・聴講予定・聴講済み・見送り・予習状況・優先度を短い文字列（コード）にして、別の端末へ移します。両方の端末で同じ演題を変えた場合は、新しい操作が残ります。</p><p class="meta">ポスターの訪問スタイル、メモ本文、編集した時刻・注目ポイント・質問案、交流候補、設定は含みません。これらはJSONで受け渡してください。</p><div class="actions">'+button('handoff-show','この端末のコードとQRを表示')+'</div><label>受け取ったコード<textarea id="handoffInput" class="handoff-code" placeholder="CN2: で始まるコードを貼り付け">'+esc(handoffDraft)+'</textarea></label><div class="actions">'+button('handoff-check','内容を確認')+'</div></article><article class="card"><h3>PC：OneDriveのローカルフォルダ</h3><p>Chrome／Edgeで、PCに同期済みのOneDriveフォルダを選び、読み書きを許可します。HTMLを開いている間に、保存後約1.5秒で書き込み、約10秒ごとに読み込みます。</p><div class="actions">'+button('connect',compatible?'フォルダを選択':'自動連携はこのブラウザでは利用できません','',''+(!compatible?'disabled':''))+(remembered&&!folder?button('resume','前回のフォルダへ再接続'):'')+button('cycle','今すぐ保存・読み込み','',folder?'':'disabled')+button('disconnect','連携を停止')+'</div>'+(connectProblem&&!folder?'<p class="warning">前回の接続：'+esc(connectProblem)+'<br><span class="meta">'+esc(connectDetail)+'</span> '+button('connect-help','詳しく見る')+'</p>':'')+'<div id="syncStatus" class="focus"></div>'+peerListHTML()+'<p class="meta">フォルダ：'+esc(folder?.name||remembered?.name||'未選択')+'<br>保存先：'+esc(selfName)+'</p><p>フォルダ保存とOneDriveへの転送完了は別です。端末を切り替える前にOneDrive側の同期完了を確認してください。ページを閉じると連携は止まります。</p></article><article class="card"><h3>iPhone／iPad：JSONを手動で受け渡し</h3><p>OneDriveアプリにログインし、「ファイル」アプリでOneDriveを有効にします。入力可能なブラウザ環境でHTMLを開き、JSONを同じフォルダへ保存・取り込みします。ファイルアプリのHTMLプレビューでは入力できない場合があります。</p><div class="actions">'+button('share-json','JSONを共有・ファイルに保存')+button('json','JSONを書き出し')+'<label><input id="importJSON" type="file" multiple accept="application/json,.json">JSONを取り込み・マージ</label></div></article><p class="warning">PDF・要旨・作成したHTML・メモJSONは個人用です。公開リポジトリやGitHubのIssueへ貼り付けないでください。</p>'}
   async function accessDB(mode,value){if(typeof indexedDB==='undefined')return null;return new Promise(resolve=>{const req=indexedDB.open('conference-navigator-access',1);req.onupgradeneeded=()=>req.result.createObjectStore('folders');req.onerror=()=>resolve(null);req.onsuccess=()=>{const db=req.result;try{const tx=db.transaction('folders',mode==='get'?'readonly':'readwrite'),store=tx.objectStore('folders');let val=null;if(mode==='get'){const r=store.get(CONF.id);r.onsuccess=()=>val=r.result}else if(value)store.put(value,CONF.id);else store.delete(CONF.id);tx.oncomplete=()=>{db.close();resolve(val)};tx.onerror=tx.onabort=()=>{db.close();resolve(null)}}catch(e){db.close();resolve(null)}}})}
   async function beginFolder(handle){epoch++;folder=remembered=handle;seen.clear();peers.clear();dirty=true;syncError='';await accessDB('set',handle);await cycle(true);if(['sync','dashboard'].includes(view))render()}
   function scheduleSave(){if(!folder)return;clearTimeout(folderTimer);folderTimer=setTimeout(()=>cycle(),1500)}
@@ -487,6 +511,12 @@
     else if(a==='prep-unread'){prepUnread=!prepUnread;render()}
     else if(a==='contact-note'){const person=contacts().find(p=>p.id===id);if(!person)return;if(drafts.free?.text||drafts.free?.title){toast('入力途中の自由メモがあります。先に保存してください')}else{drafts.free={title:person.name+'さんとの会話',date:'',text:'【要フォロー】\n'};saveDrafts()}view='free';render()}
     else if(a==='open')openTalk(id);
+    else if(a==='poster-visit'&&POSTERS.has(id)&&Object.hasOwn(POSTER_VISIT_LABELS,b.dataset.visit)){
+      const visit=b.dataset.visit;
+      update('prompt','posterVisit.'+id,posterVisit(id)===visit?'':visit);
+      render();
+      $('[data-action="poster-visit"][data-id="'+CSS.escape(id)+'"][data-visit="'+visit+'"]')?.focus({preventScroll:true});
+    }
     else if(a==='flag'){const k=b.dataset.kind,v=!flag(k,id);update(k,id,v);if(v&&k==='done')update('missed',id,false);if(v&&k==='missed')update('done',id,false);render()}
     else if(a==='more'){limit+=60;render()}
     else if(a==='clear-session'){session='';render()}
