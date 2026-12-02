@@ -25,6 +25,9 @@ docs/SYNC.md
 docs/VALIDATION.md
 docs/WORKFLOW.md
 examples/synthetic/conference.json
+examples/synthetic/learning-forum/forum-demo.pdf
+examples/synthetic/learning-forum/official.json
+docs/TUTORIAL.md
 examples/synthetic/official.json
 examples/synthetic/recommendations.json
 examples/synthetic/schedule.json

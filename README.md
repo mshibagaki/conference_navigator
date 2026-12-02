@@ -4,19 +4,17 @@
 
 **リポジトリには共通コード、架空サンプル、作成手順だけを置きます。** 実際のPDF・要旨・著者一覧・研究関心・個人メモ・生成HTMLは、リポジトリ外の個人作業フォルダに保存します。非公開リポジトリでも、この分離を保ちます。
 
-## 次の学会で使う
+## はじめて使う
 
-Codex等の作業環境に、このリポジトリと要旨集PDFを渡し、次のように依頼してください。
+[架空のデモ要旨集を開く（PDF・7ページ）](examples/synthetic/learning-forum/forum-demo.pdf) · [初めてのチュートリアル](docs/TUTORIAL.md)
 
-> まず、この学会の演題を検索してラベルとメモを付けられるプレビューを作ってください。使い心地を確認してから、研究関心に合う候補と聴講予定を追加したいです。公式情報の照合と保存先は AGENTS.md と CODEX_START_HERE.md に従ってください。
+| やりたいこと | 最初の操作 |
+|---|---|
+| サンプルで使い心地を試す | [デモを作って開く](docs/TUTORIAL.md#1-デモを作って開く)。口頭4件・ポスター8件のデータを用意済みです。 |
+| すでにHTMLを受け取った | ブラウザで開き、[演題を探してメモを残す](docs/TUTORIAL.md#2-演題を探してメモを残す)へ進みます。 |
+| 自分の学会の要旨集から作る | [依頼文の例](docs/TUTORIAL.md#4-自分の学会で使う)をコピーし、自分のPDFを添えます。 |
 
-推奨の操作は [CODEX_START_HERE.md](CODEX_START_HERE.md)、詳細な工程は [docs/WORKFLOW.md](docs/WORKFLOW.md) にあります。APIキーやサーバーは不要です。PDFの意味の読み取り・正規化・おすすめの作成は、リポジトリを参照するAIが行います。CLIだけで任意レイアウトのPDFを完全自動で解析する仕組みではありません。
-
-## アプリを受け取ったら
-
-1. HTMLをブラウザで開き、上部の「使い方ガイド」から「演題を探す」を選びます。全日程を横断して、演題番号・タイトル・著者・所属で検索できます。
-2. 気になる演題の「★ 注目」を押します。「メモ・分類を開く」でメモを書いて保存し、実際に聴く演題には「✓ 聴講予定」も付けます。あとで「分類ラベル」を「メモあり」にすると記録を見返せます。
-3. 「設定」の「自分の研究関心」に知りたいことを書きます。予習・追加候補の依頼文に反映されます。更新前や別の端末に移るときは「保存・受け渡し」でJSONを書き出します。
+完成したアプリはブラウザで動きます。閲覧・検索・メモにサーバーやAPIキーは不要です。
 
 ## ローカルでの実行（5段階の確認後）
 
@@ -43,15 +41,6 @@ Windowsでは `/path/to/...` を実際のパスに置き換え、空白があれ
 | 詳細なポスター評価 | 希望があるときに外部の評価JSONを `build --poster-review FILE` で指定 | 評価点・推薦理由・ランキングを表示し、訪問計画があれば巡回順も表示 |
 
 初回は公式情報だけで始められます。対訳や評価を加えて再生成するときは、同じ学会ID・演題IDと、その学会の外部入力を使います。[作成手順](docs/WORKFLOW.md)・[入力仕様](docs/DATA_FORMAT.md)
-
-## サンプルを見る
-
-```sh
-python -m conference_navigator compose --conference examples/synthetic/official.json --topic-map examples/synthetic/topic_map.json --interest examples/synthetic/user_interest.json --recommendations examples/synthetic/recommendations.json --schedule examples/synthetic/schedule.json --output /tmp/conference-demo/bundle.json
-python -m conference_navigator build --data /tmp/conference-demo/bundle.json --output /tmp/conference-demo/index.html
-```
-
-サンプルは全件架空で、実在の学会・人物・研究結果を含みません。サンプルPDFは同梱していません。生成したHTMLでメモやフィルター等を試せます。
 
 ## アプリの機能
 

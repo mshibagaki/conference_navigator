@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conference": {
+    "id": "learning-attention-demo",
+    "name": "学びと注意の研究フォーラム（架空・操作デモ用）",
+    "timezone": "Asia/Tokyo",
+    "dates": [
+      "2027-06-12",
+      "2027-06-13"
+    ],
+    "pdfFilename": "forum-demo.pdf",
+    "pdfPages": 7,
+    "expectedTalkCount": 12,
+    "sourceSha256": "25d1a3f691b9031d70f229092f1bcc8606fc247622df7c03f2c9f08ec4efc8d7"
+  },
+  "rooms": [
+    {
+      "id": "A",
+      "label": "A会場",
+      "mapId": "map"
+    },
+    {
+      "id": "B",
+      "label": "B会場",
+      "mapId": "map"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "oral-12",
+      "title": "口頭発表 1",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "09:30",
+      "end": "10:00",
+      "format": "oral",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    },
+    {
+      "id": "poster-12",
+      "title": "ポスター発表 1",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "09:45",
+      "end": "10:25",
+      "format": "poster",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    },
+    {
+      "id": "oral-13",
+      "title": "口頭発表 2",
+      "date": "2027-06-13",
+      "roomId": "A",
+      "start": "10:00",
+      "end": "10:30",
+      "format": "oral",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    },
+    {
+      "id": "poster-13",
+      "title": "ポスター発表 2",
+      "date": "2027-06-13",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "format": "poster",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    }
+  ],
+  "talks": [
+    {
+      "id": "O-01",
+      "sessionId": "oral-12",
+      "title": "復習間隔と単語の定着",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "09:30",
+      "end": "09:45",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "学野 しおり",
+          "affiliation": "架空・学習デザイン研究室"
+        },
+        {
+          "name": "間瀬 こよみ",
+          "affiliation": "架空・学習デザイン研究室"
+        }
+      ],
+      "abstract": "復習間隔が翌週の単語再生に関わるかを調べた。架空の成人32名を、最初の復習を10分後または翌日に行う条件に割り当て、復習の回数をそろえた。7日後の手がかり再生では翌日条件の平均が高かった。教材は短い単語リストに限られるため、文章教材でも同じ傾向が出るかは今後の課題である。",
+      "source": {
+        "pdfPage": 4,
+        "printedPage": "03",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "O-02",
+      "sessionId": "oral-12",
+      "title": "スマホ通知と読解後の記憶",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "09:45",
+      "end": "10:00",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "読原 まどか",
+          "affiliation": "架空・読解と注意研究室"
+        },
+        {
+          "name": "灯野 かなで",
+          "affiliation": "架空・読解と注意研究室"
+        }
+      ],
+      "abstract": "文章を読んでいる最中のスマホ通知が、読後の内容の記憶に関わるかを調べた。架空の成人40名が、同じ長さの文章を通知あり・なしの条件で読み、直後に要点を自由記述した。通知あり条件では、細部の再生よりも要点の再生に大きな差が見られた。通知文面への慣れや読む速さの違いは、今後切り分ける必要がある。",
+      "source": {
+        "pdfPage": 4,
+        "printedPage": "03",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-01",
+      "sessionId": "poster-12",
+      "title": "余白の広さと設問の読み落とし",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "09:45",
+      "end": "10:25",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "余白 つむぎ",
+          "affiliation": "架空・教材レイアウト工房"
+        }
+      ],
+      "abstract": "設問用紙の余白が読み落としに関わるかを調べた。架空の参加者24名が、余白の広さだけを変えた用紙で同じ形式の設問に答えた。広い余白では、複数条件を含む設問の読み落としが少なかった。視線を記録していないため、どの箇所を見直したかは分からない。",
+      "source": {
+        "pdfPage": 5,
+        "printedPage": "04",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-02",
+      "sessionId": "poster-12",
+      "title": "復習時の自己説明と用語の理解",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "09:45",
+      "end": "10:25",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "間瀬 こよみ",
+          "affiliation": "架空・学習デザイン研究室"
+        },
+        {
+          "name": "言葉森 かな",
+          "affiliation": "架空・学習デザイン研究室"
+        }
+      ],
+      "abstract": "用語の定義を読み返す場合と、自分の言葉で説明する場合を比較した。架空の参加者30名に学習時間を等しく割り当てたところ、定義の再生は近い値だったが、未知の例への当てはめは自己説明条件で高かった。自己説明の内容を分類すると、具体例を挙げた参加者に差が集中していた。",
+      "source": {
+        "pdfPage": 5,
+        "printedPage": "04",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-03",
+      "sessionId": "poster-12",
+      "title": "短い休憩を挟むと誤答は減るか",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "09:45",
+      "end": "10:25",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "小休野 なずな",
+          "affiliation": "架空・注意の時間研究室"
+        }
+      ],
+      "abstract": "連続する記号照合課題で、途中の短い休憩が成績に及ぼす影響を調べた。架空の参加者28名の記録では、2分の休憩後に見逃しが一時的に減った一方、課題後半では差が小さくなった。休憩の長さと効果の持続時間の関係を次に検討する。",
+      "source": {
+        "pdfPage": 5,
+        "printedPage": "04",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-04",
+      "sessionId": "poster-12",
+      "title": "手書きと入力で要約はどう変わるか",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "09:45",
+      "end": "10:25",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "筆枝 いと",
+          "affiliation": "架空・学習記録研究室"
+        },
+        {
+          "name": "綴野 みなも",
+          "affiliation": "架空・学習記録研究室"
+        }
+      ],
+      "abstract": "短い解説文を読んだ後、手書きまたはキーボード入力で要約する課題を設定した。架空の参加者26名では、入力条件の要約が長く、手書き条件では原文の言い換えが多かった。入力速度の個人差を測っていないため、記録方法による違いと速度の影響は区別できない。",
+      "source": {
+        "pdfPage": 5,
+        "printedPage": "04",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "O-03",
+      "sessionId": "oral-13",
+      "title": "図の配置と説明文の理解",
+      "date": "2027-06-13",
+      "roomId": "A",
+      "start": "10:00",
+      "end": "10:15",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "図森 こはく",
+          "affiliation": "架空・教材レイアウト工房"
+        },
+        {
+          "name": "余白 つむぎ",
+          "affiliation": "架空・教材レイアウト工房"
+        }
+      ],
+      "abstract": "説明文の横に図を置く形式と、次ページに図を置く形式を比較した。架空の参加者36名が短い説明文を読んだ後、図と文章を対応づける問題に答えた。横に図を置く形式では、見直し回数が少なく、対応づけ問題の得点が高かった。図だけで解ける問題では形式による差は小さかった。",
+      "source": {
+        "pdfPage": 6,
+        "printedPage": "05",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "O-04",
+      "sessionId": "oral-13",
+      "title": "自信度の記録は復習の選択を変えるか",
+      "date": "2027-06-13",
+      "roomId": "A",
+      "start": "10:15",
+      "end": "10:30",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "学野 しおり",
+          "affiliation": "架空・学習デザイン研究室"
+        },
+        {
+          "name": "綴野 みなも",
+          "affiliation": "架空・学習記録研究室"
+        }
+      ],
+      "abstract": "解答ごとに自信度を記録すると、学習者が復習する項目の選び方が変わるかを検討した。架空の参加者34名が小テスト後に復習項目を選んだところ、自信度を記録した条件では、自信が低かった正答を選ぶ割合が高かった。実際の復習時間や再テスト成績への影響は調べていない。",
+      "source": {
+        "pdfPage": 6,
+        "printedPage": "05",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-05",
+      "sessionId": "poster-13",
+      "title": "通知をまとめると課題に戻りやすいか",
+      "date": "2027-06-13",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "灯野 かなで",
+          "affiliation": "架空・読解と注意研究室"
+        },
+        {
+          "name": "小休野 なずな",
+          "affiliation": "架空・注意の時間研究室"
+        }
+      ],
+      "abstract": "架空の参加者24名が分類課題に取り組み、通知を逐次表示する条件と、まとめて表示する条件を経験した。通知画面を閉じてから正しく作業を再開するまでの時間は、まとめ表示の条件で短かった。通知内容は両条件でそろえた。今後は表示回数をそろえ、まとめ方による違いを検討する。",
+      "source": {
+        "pdfPage": 7,
+        "printedPage": "06",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-06",
+      "sessionId": "poster-13",
+      "title": "図中の色分けは対応関係を探しやすくするか",
+      "date": "2027-06-13",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "図森 こはく",
+          "affiliation": "架空・教材レイアウト工房"
+        }
+      ],
+      "abstract": "図中の記号と文章中の用語を同じ色で示した場合の探索時間を調べた。架空の参加者20名では、色で対応を示した図で最初の参照先を早く見つけた。ただし、項目数が少ない図では差が小さかった。色に加えて形状で対応を示した場合も比較する予定である。",
+      "source": {
+        "pdfPage": 7,
+        "printedPage": "06",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-07",
+      "sessionId": "poster-13",
+      "title": "見出しの問いかけは読み返す箇所を変えるか",
+      "date": "2027-06-13",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "読原 まどか",
+          "affiliation": "架空・読解と注意研究室"
+        },
+        {
+          "name": "言葉森 かな",
+          "affiliation": "架空・学習デザイン研究室"
+        }
+      ],
+      "abstract": "説明文の見出しを疑問文にする場合と名詞句にする場合を比較した。架空の参加者22名の閲覧記録では、疑問文を読んだ後に、その答えを含む段落へ戻る回数が増えた。内容確認テストの得点差は小さく、読み返しの増加が理解の改善につながるかは今後検討する。",
+      "source": {
+        "pdfPage": 7,
+        "printedPage": "06",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "P-08",
+      "sessionId": "poster-13",
+      "title": "学習メモの見出しと翌日の振り返り",
+      "date": "2027-06-13",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "poster",
+      "authors": [
+        {
+          "name": "筆枝 いと",
+          "affiliation": "架空・学習記録研究室"
+        },
+        {
+          "name": "綴野 みなも",
+          "affiliation": "架空・学習記録研究室"
+        }
+      ],
+      "abstract": "メモ欄に「分かったこと」「疑問」の見出しを置くと、翌日に振り返る内容が変わるかを調べた。架空の参加者28名では、見出し付きの条件で翌日に具体的な疑問を取り上げた人が多かった。メモの量には目立った差がなかった。次は見出しの言葉を変えて比較する。",
+      "source": {
+        "pdfPage": 7,
+        "printedPage": "06",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "map",
+      "kind": "map",
+      "label": "会場案内",
+      "source": {
+        "pdfPage": 3
+      }
+    },
+    {
+      "id": "timetable",
+      "kind": "timetable",
+      "label": "日程表",
+      "source": {
+        "pdfPage": 2
+      }
+    }
+  ]
+}

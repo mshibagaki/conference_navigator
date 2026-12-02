@@ -161,6 +161,11 @@ class PipelineTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('privacy', ROOT / 'scripts/privacy_check.py')
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         self.assertTrue(module.scan('input.pdf', b'pdf'))
+        booklet = 'examples/synthetic/learning-forum/forum-demo.pdf'
+        raw = (ROOT / booklet).read_bytes()
+        self.assertEqual(module.scan(booklet, raw), [])
+        self.assertTrue(module.scan(booklet, raw + b'changed'))
+        self.assertTrue(module.scan('elsewhere.pdf', raw))
         self.assertTrue(module.scan('test.md', ('gh' + 'p_' + 'a'*30).encode()))
         self.assertTrue(module.scan('test.md', ('person' + '@' + 'example' + '.invalid').encode()))
         self.assertTrue(module.scan('test.md', b'private passage', ['private passage']))

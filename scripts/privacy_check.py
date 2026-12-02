@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Inspect the exact proposed public files. Does not print matched private text."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -24,6 +25,11 @@ EMAIL = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
 
 def scan(path, raw, deny=()):
     issues = []
+    # The reviewed teaching booklet is the only public binary. Reject a replacement even at the same path.
+    if path == 'examples/synthetic/learning-forum/forum-demo.pdf':
+        if hashlib.sha256(raw).hexdigest() == '25d1a3f691b9031d70f229092f1bcc8606fc247622df7c03f2c9f08ec4efc8d7':
+            return []
+        return ['unreviewed demo PDF']
     p = Path(path)
     if p.suffix.lower() in BLOCKED_EXT or any(part in BLOCKED_DIRS for part in p.parts) or p.name.startswith('.env'):
         issues.append('private/binary input or output path')
@@ -45,9 +51,14 @@ def scan(path, raw, deny=()):
             if path.startswith('examples/synthetic/') and path.endswith('.json'):
                 if data.get('dataClass') != 'synthetic':
                     issues.append('public fixture is not explicitly synthetic')
-                for t in data.get('talks', []):
-                    if '架空' not in t.get('title', ''):
-                        issues.append('fixture talk is not labelled fictional')
+                # Keep the printed titles intact for the source-matching tutorial.
+                reviewed_catalog = (path == 'examples/synthetic/learning-forum/official.json'
+                                    and hashlib.sha256(text.replace('\r\n', '\n').encode()).hexdigest()
+                                    == '1fdaf7886412d27832b555a191c57a85bc497777ec2cb458f014edcb819021b6')
+                if not reviewed_catalog:
+                    for t in data.get('talks', []):
+                        if '架空' not in t.get('title', ''):
+                            issues.append('fixture talk is not labelled fictional')
             elif path.startswith('schemas/') and path.endswith('.schema.json'):
                 if not isinstance(data.get('$schema'), str):
                     issues.append('schema file lacks a JSON Schema declaration')

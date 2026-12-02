@@ -27,6 +27,15 @@ def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
+def pdf_page_count(path):
+    # Metadata can mix encodings on Windows. Only the ASCII page count is needed.
+    info = subprocess.run(['pdfinfo', str(path)], check=True, capture_output=True).stdout
+    for line in info.splitlines():
+        if line.startswith(b'Pages:'):
+            return int(line.split(b':', 1)[1])
+    raise ValueError('Could not determine PDF physical page count')
+
+
 def prepare(args):
     workspace = private_path(args.workspace)
     pdf = Path(args.pdf).expanduser().resolve()
@@ -44,11 +53,7 @@ def prepare(args):
     if target.exists():
         raise ValueError('Existing source file; choose a fresh workspace')
     shutil.copyfile(pdf, target)
-    info = subprocess.run(['pdfinfo', str(target)], check=True, capture_output=True, text=True).stdout
-    page_line = next((line for line in info.splitlines() if line.startswith('Pages:')), None)
-    if not page_line:
-        raise ValueError('Could not determine PDF physical page count')
-    count = int(page_line.split(':', 1)[1].strip())
+    count = pdf_page_count(target)
     raw_path = pages_dir / 'all-layout.txt'
     subprocess.run(['pdftotext', '-enc', 'UTF-8', '-layout', str(target), str(raw_path)], check=True, capture_output=True)
     text = raw_path.read_text(encoding='utf-8')
@@ -200,8 +205,7 @@ def build(args):
     if pdf:
         if not shutil.which('pdfinfo'):
             raise ValueError('Install Poppler: pdfinfo required for source verification')
-        info = subprocess.run(['pdfinfo', str(pdf)], check=True, text=True, capture_output=True).stdout
-        count = int(next(line for line in info.splitlines() if line.startswith('Pages:')).split(':', 1)[1])
+        count = pdf_page_count(pdf)
         if count != conf['pdfPages']:
             raise ValueError('PDF page count does not match conference.pdfPages')
         digest = hashlib.sha256(pdf.read_bytes()).hexdigest()

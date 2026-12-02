@@ -11,6 +11,7 @@ extracted/
 backups/
 upload/
 *.pdf
+!examples/synthetic/learning-forum/forum-demo.pdf
 *.zip
 *.png
 *.jpg
