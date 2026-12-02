@@ -32,6 +32,56 @@ test('opening a talk lazily reveals full authors, abstract and tagless input',as
 test('session dialog opens exact main session filter, and clearing it restores the day',async()=>{
   const x=boot();await x.click('session','T001');assert.ok(x.el('#dialogBody').innerHTML.includes('data-id="S-A"'));await x.click('scope','S-A');let html=x.el('#content').innerHTML;assert.ok(html.includes('T001'));assert.ok(!html.includes('data-talk="T004"'));assert.ok(x.el('#filterSummary').textContent.includes('この枠'));await x.click('clear-session');assert.ok(x.el('#content').innerHTML.includes('data-talk="T004"'));
 });
+test('catalogue search reports hits, clears just the keyword and resets all filters',async()=>{
+  const data=structuredClone(fixture);
+  data.talks[0].presentationType='poster';
+  data.analysis={topicMap:{topics:[{id:'synthetic',label:'Synthetic topic',presentationIds:['T001']}]}};
+  const x=boot(null,{data});
+  await x.click('topic-open','synthetic');
+  x.change('date',data.talks[0].date);
+  x.change('ptype','poster');
+  x.change('session',data.talks[0].sessionId);
+  x.change('sort','id');
+  await x.click('flag','T001',{kind:'attention'});
+  x.change('bookmark','attention');
+  x.context.setTimeout=fn=>fn();
+  const search=x.el('#search');
+  search.value='T001';
+  for(const fn of x.handlers.input)fn({target:search});
+  assert.match(x.el('#filterSummary').textContent,/検索結果 1件/);
+  assert.equal(x.el('#searchClear').disabled,false);
+  await x.click('clear-search');
+  assert.equal(search.value,'');
+  assert.equal(x.el('#searchClear').disabled,true);
+  assert.equal(x.el('#bookmark').value,'attention');
+  assert.equal(x.el('#ptype').value,'poster');
+  assert.match(x.el('#filterSummary').textContent,/トピック：Synthetic topic/);
+  await x.click('reset-filters');
+  assert.match(x.el('#date').innerHTML,/<option value="all" selected>/);
+  assert.equal(x.el('#bookmark').value,'all');
+  assert.equal(x.el('#ptype').value,'all');
+  assert.equal(x.el('#sort').value,'time');
+  assert.doesNotMatch(x.el('#filterSummary').textContent,/トピック|この枠/);
+  assert.match(x.el('#filterSummary').textContent,new RegExp('該当 '+data.talks.length+'件'));
+  assert.equal(x.state().registers['attention:T001'].value,true);
+});
+test('dashboard shows idea sections and a saved talk note can be copied by itself',async()=>{
+  const x=boot(),text='【アイデア】\nTry another control\n\n【結果・議論】\nAn unrelated result';
+  x.submit('new-note',{text},'T001');
+  x.submit('free',{title:'Synthetic free note',text:'【アイデア】\nCompare the methods'});
+  await x.view('dashboard');
+  const dashboard=x.el('#content').innerHTML;
+  assert.match(dashboard,/アイデア（2）/);
+  assert.match(dashboard,/Try another control/);
+  assert.match(dashboard,/Compare the methods/);
+  assert.doesNotMatch(dashboard,/An unrelated result/);
+  await x.click('open','T001');
+  const before=x.state(),note=Object.values(before.operations).find(n=>n.talkId==='T001');
+  assert.match(x.el('#content').innerHTML,/data-action="copy-note"/);
+  await x.click('copy-note',note.id);
+  assert.equal(x.copied.at(-1),text);
+  assert.deepEqual(x.state(),before);
+});
 test('tagless notes edit with a new heading tag, expand in full and require deletion confirmation',async()=>{
   const x=boot();await x.click('open','T001');x.submit('new-note',{text:'long\nfirst\nsecond\nthird\nfourth'},'T001');let ops=Object.values(x.state().operations);await x.click('edit-note',ops[0].id);x.submit('edit',{text:'#Q edited\ncontent'});assert.ok(x.el('#content').innerHTML.includes('Q&amp;A'));assert.ok(x.el('#content').innerHTML.includes('edited\ncontent'));const current=Object.values(x.state().operations).find(o=>o.text==='【Q&A】\nedited\ncontent');assert.equal(current.tag,'');x.confirm(false);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,2);x.confirm(true);await x.click('delete-note',current.id);assert.equal(Object.keys(x.state().operations).length,3);assert.ok(!x.el('#content').innerHTML.includes('edited\ncontent'));
 });
@@ -99,15 +149,61 @@ test('all-dates filter spans every day; free memos default to no date',async()=>
 test('poster ranking is an AI proposal; posters in one session do not clash and type filter narrows the plan',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));
   for(const t of data.talks){t.presentationType=t.sessionId==='S-A'?'poster':'oral';if(t.presentationType==='poster'){t.start='09:00';t.end='10:00'}}
-  data.analysis={schedule:{items:[],flexibleBlocks:[{date:'2099-06-01',start:'09:00',end:'10:00',sessionId:'S-A',title:'Synthetic poster time',note:'Visit freely',priorityIds:['T002'],additionalIds:['T001']}]},recommendations:{preparationCards:[{presentationId:'T002',summary:'Synthetic poster card',listenFor:'Ask',priorityLabel:'Look first'}]}};
+  data.analysis={schedule:{items:[],flexibleBlocks:[{date:'2099-06-01',start:'09:00',end:'10:00',sessionId:'S-A',title:'Synthetic poster time',note:'Visit freely',priorityIds:['T002'],additionalIds:['T001']}]},recommendations:{items:[{presentationId:'T002',tier:'S',reasons:{direct:'Synthetic recommendation'}}],preparationCards:[{presentationId:'T002',summary:'Synthetic poster card',listenFor:'Ask',priorityLabel:'Look first'}]}};
   const x=boot(null,{data});await x.view('schedule');let html=x.el('#content').innerHTML;
   assert.ok(html.includes('AIの優先順位案'));assert.ok(html.indexOf('T002')<html.indexOf('T001'));assert.ok(html.includes('Look first'));
+  assert.match(html,/Synthetic recommendation/);
+  assert.match(html,/AI推薦 S/);
+  await x.click('poster-plan-note','T002');
+  assert.match(x.el('#content').innerHTML,/data-form="new-note" data-id="T002"/);
+  x.submit('new-note',{text:'Synthetic note in the proposal'},'T002');
+  assert.match(x.el('#content').innerHTML,/Synthetic note in the proposal/);
+  await x.click('poster-plan-note','T002');
+  assert.doesNotMatch(x.el('#content').innerHTML,/data-form="new-note" data-id="T002"/);
   assert.equal(x.state().registers['planned:T002'],undefined);assert.ok(!html.includes('data-talk="T002"'));
   await x.click('flag','T002',{kind:'planned'});await x.click('flag','T001',{kind:'planned'});html=x.el('#content').innerHTML;
   assert.equal(x.state().registers['planned:T002'].value,true);assert.ok(html.includes('data-talk="T002"'));assert.ok(!html.includes('重複'));
   await x.click('flag','T004',{kind:'planned'});assert.ok(x.el('#content').innerHTML.includes('重複：T004'));
   x.change('ptype','poster');html=x.el('#content').innerHTML;assert.ok(html.includes('data-talk="T001"')&&!html.includes('data-talk="T004"'));
   x.change('ptype','oral');html=x.el('#content').innerHTML;assert.ok(!html.includes('AIの優先順位案')&&html.includes('data-talk="T004"'));
+});
+test('poster review and the talk catalogue share note history and labels',async()=>{
+  const data=structuredClone(fixture),id='T999';
+  const poster=data.talks[0];
+  poster.id=id;
+  poster.presentationType='poster';
+  for(let i=0;i<61;i++)data.talks.push({...poster,id:'S'+String(i).padStart(3,'0')});
+  data.posterReview={
+    scoreWeights:[35,15,25,20,5],
+    rows:[{presentationId:id,scores:[24,18,15,13,8],reason:'Synthetic review reason',question:'What did you measure?'}],
+    rankings:[{label:'Synthetic ranking',ids:[id]}],
+    blocks:[{sessionId:poster.sessionId,priorityIds:[id],alternativeIds:[],
+      visits:[{presentationId:id,start:'09:01',end:'09:06'}]}],
+  };
+  const x=boot(null,{data});
+  assert.equal(x.el('nav [data-view="poster-review"]').hidden,false);
+  await x.view('poster-review');
+  assert.match(x.el('#posterReviewResults').innerHTML,/09:01–09:06/);
+  assert.match(x.el('#posterReviewResults').innerHTML,/79点/);
+  assert.match(x.el('#posterReviewResults').innerHTML,/Synthetic review reason/);
+  assert.equal(x.state().registers['planned:'+id],undefined);
+  await x.click('poster-review-open',id);
+  assert.match(x.el('#posterReviewResults').innerHTML,/data-form="new-note" data-id="T999"/);
+  x.submit('new-note',{text:'Synthetic poster memo'},id);
+  assert.match(x.el('#posterReviewResults').innerHTML,/Synthetic poster memo/);
+  await x.click('flag',id,{kind:'attention'});
+  await x.click('poster-review-talk',id);
+  assert.match(x.el('#content').innerHTML,/Synthetic poster memo/);
+  assert.equal(x.state().registers['attention:'+id].value,true);
+  await x.click('edit-note',Object.values(x.state().operations)[0].id);
+  x.submit('edit',{text:'Edited from the catalogue'});
+  const reopened=boot(null,{data,storage:x.storage});
+  await reopened.view('poster-review');
+  await reopened.click('poster-review-open',id);
+  assert.match(reopened.el('#posterReviewResults').innerHTML,/Edited from the catalogue/);
+  assert.doesNotMatch(reopened.el('#posterReviewResults').innerHTML,/Synthetic poster memo/);
+  await reopened.click('poster-review-open',id);
+  assert.doesNotMatch(reopened.el('#posterReviewResults').innerHTML,/data-form="new-note"/);
 });
 test('sort toggle orders by natural presentation ID across days and back to time',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));
@@ -184,12 +280,13 @@ test('exported JSON and Markdown filenames carry sortable timestamps; build time
   await x.click('markdown');assert.match(x.downloads.at(-1),/^synthetic-demo-notes-\d{8}-\d{6}\.md$/);
   assert.ok(x.el('#subtitle').textContent.includes('生成 2099-05-31 12:34'));
 });
-test('reload returns to the same screen, filters and opened talk; invalid saved values fall back to defaults',async()=>{
+test('reload returns to the same screen, filters and collapsed talk; invalid saved values fall back to defaults',async()=>{
   const x=boot();await x.view('schedule');x.change('date','all');x.change('sort','priority');await x.view('talks');x.change('bookmark','attention');await x.click('open','T004');
   const ui=JSON.parse(x.storage['cn.ui.synthetic-demo']);assert.equal(ui.view,'talks');assert.equal(ui.open,'T004');
   const y=boot(null,{storage:{'cn.ui.synthetic-demo':x.storage['cn.ui.synthetic-demo']}});
   assert.ok(y.el('#date').innerHTML.includes('value="all" selected'));assert.equal(y.el('#sort').value,'priority');assert.equal(y.el('#bookmark').value,'attention');
-  assert.ok(y.el('#content').innerHTML.includes('data-form="new-note" data-id="T004"'));assert.equal(Object.keys(y.state().operations).length,0);
+  assert.ok(y.el('#content').innerHTML.includes('data-talk="T004"'));
+  assert.ok(!y.el('#content').innerHTML.includes('data-form="new-note" data-id="T004"'));assert.equal(Object.keys(y.state().operations).length,0);
   const z=boot(null,{storage:{'cn.ui.synthetic-demo':JSON.stringify({view:'bogus',day:'1999-01-01',order:'x',open:'NOPE',session:'S-C'})}});
   assert.ok(z.el('#date').innerHTML.includes('value="2099-06-01" selected'));assert.equal(z.el('#sort').value,'time');assert.ok(!z.el('#content').innerHTML.includes('data-form="new-note"'));
 });
@@ -205,7 +302,7 @@ test('unverified sources show a quiet mark with review notes instead of a per-ca
 test('dashboard is the home view: purpose, counts from user state, follow-up headings and backup reminder',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));data.analysis={interest:{goals:['Synthetic goal A','Synthetic goal B']},recommendations:{items:[{presentationId:'T002',recommended:true,tier:'S'}]}};
   const x=boot(null,{data});let h=x.el('#content').innerHTML;
-  assert.ok(h.includes('DASHBOARD'));assert.ok(h.includes('data-goal="purpose"'));assert.ok(h.includes('まだJSONを書き出していません'));
+  assert.ok(h.includes('全日程の演題を探す'));assert.ok(h.includes('data-goal="purpose"'));assert.ok(h.includes('まだJSONを書き出していません'));
   assert.ok(h.includes('<div class="meta">聴講予定</div><b>0件</b>'));
   await x.click('purpose-draft');assert.equal(x.state().registers['goal:purpose'].value,'・Synthetic goal A\n・Synthetic goal B');
   for(const fn of x.handlers.input||[])fn({target:{dataset:{goal:'purpose'},tagName:'TEXTAREA',style:{},scrollHeight:100,value:'My own purpose',closest:()=>null}});
@@ -381,6 +478,165 @@ test('folder connection is two clicked steps and failures name the step and the 
   assert.ok(!c.el('#content').innerHTML.includes('前回の接続：'));assert.equal(c.el('#status').textContent,'フォルダ保存済み');
   // A folder that is already writable links right after choosing it (no extra step).
   const f=sharedFolder(),d=boot(f);await d.click('connect');assert.equal(f.files.size,1);
+});
+
+test('personal research interest overrides the embedded profile, including after clearing and reopening', async () => {
+  const data = structuredClone(fixture);
+  data.analysis = {interest: {profile: 'Synthetic baseline'}};
+  const app = boot(null, {data});
+  await app.view('settings');
+  assert.match(app.el('#content').innerHTML, /Synthetic baseline/);
+  const target = app.el('#researchInterest');
+  target.dataset.goal = 'researchInterest';
+  for (const text of ['Synthetic personal interest', '']) {
+    target.value = text;
+    for (const listener of app.handlers.input) listener({target});
+    const reopened = boot(null, {data, state: app.state()});
+    for (const action of ['prep', 'picks-prompt']) {
+      await reopened.click(action, 'T001');
+      const copied = reopened.copied.at(-1);
+      assert.ok(copied);
+      assert.ok(!copied.includes('Synthetic baseline'));
+      assert.equal(copied.includes('Synthetic personal interest'), Boolean(text));
+    }
+  }
+});
+
+test('an official-only preview starts with searchable talks across all dates', () => {
+  const data = structuredClone(fixture);
+  data.analysis = {preview: true};
+  const app = boot(null, {data});
+  assert.equal(app.el('#filters').hidden, false);
+  assert.match(app.el('#content').innerHTML, /data-talk="T006"/);
+  assert.match(app.el('#content').innerHTML, /プレビュー/);
+});
+
+test('luncheon filter selects program kind independently of posters and the word lunch in other titles', async () => {
+  const data = structuredClone(fixture);
+  const lunch = data.talks[0], other = data.talks[1];
+  lunch.kind = 'lunch';
+  lunch.title = 'Fictional midday panel';
+  other.kind = 'cancelled';
+  other.title = 'Fictional lunch poster';
+  const app = boot(null, {data});
+  await app.view('talks');
+  app.change('date','all');
+  app.change('ptype','lunch');
+  assert.equal(app.el('#lunchType').hidden,false);
+  assert.ok(app.el('#content').innerHTML.includes('data-talk="'+lunch.id+'"'));
+  assert.ok(!app.el('#content').innerHTML.includes('data-talk="'+other.id+'"'));
+  await app.click('flag',lunch.id,{kind:'planned'});
+  await app.view('schedule');
+  assert.ok(app.el('#content').innerHTML.includes('data-talk="'+lunch.id+'"'));
+});
+
+test('symposium frames and bulk talk selections are independent', async () => {
+  const data=structuredClone(fixture);
+  const [first,parallel]=data.sessions;
+  first.format=parallel.format='symposium';
+  const app=boot(null,{data}),body=()=>app.el('#content').innerHTML;
+  await app.click('flag','T001',{kind:'planned'});
+  await app.view('symposia');
+  await app.click('plan-symposium',first.id);
+  assert.equal(app.state().registers['planned:T002'],undefined);
+  await app.click('plan-symposium-talks',first.id);
+  await app.click('sym-day-plan',first.date);
+  assert.ok(body().includes('data-planned-symposium="'+first.id+'"'));
+  assert.ok(body().includes(first.start+'–'+first.end));
+  assert.ok(body().includes('data-talk="T001"')&&body().includes('data-talk="T002"'));
+  assert.ok(!body().includes('data-talk="T003"')); // Scheduled break
+  await app.click('open','T002');
+  assert.match(body(),/data-id="T002" data-kind="planned" aria-pressed="true"/);
+  await app.click('plan-sheet');
+  assert.ok(body().includes(first.title)&&body().includes(first.start+'–'+first.end));
+  await app.view('dashboard');
+  assert.ok(body().includes('シンポジウム枠 · '+first.title));
+  await app.view('schedule');
+  assert.ok(!body().includes('と重複：'));
+  await app.click('flag','T004',{kind:'planned'});
+  assert.ok(body().includes('ほかの予定と重複：T004'));
+  app.submit('event',{title:'Synthetic meeting',date:first.date,start:'09:50',end:'10:00'});
+  assert.ok(body().includes('T004 / Synthetic meeting'));
+  await app.click('plan-symposium',parallel.id);
+  assert.ok(body().includes('ほかの予定と重複：'+parallel.title));
+  app.change('date',data.sessions.at(-1).date);
+  assert.ok(!body().includes('data-planned-symposium='));
+  const restored=boot(null,{data,state:app.state()});
+  await restored.click('sym-day-plan',first.date);
+  assert.match(restored.el('#content').innerHTML,/data-talk="T002"/);
+  await restored.click('plan-symposium',first.id);
+  assert.ok(!restored.el('#content').innerHTML.includes('data-planned-symposium="'+first.id+'"'));
+  assert.equal(restored.state().registers['planned:T001'].value,true);
+  assert.equal(restored.state().registers['planned:T002'].value,true);
+  assert.match(restored.el('#content').innerHTML,/data-talk="T002"/);
+  const core=require('../web/core'),merged=core.engine(restored.state(),'another-device');
+  merged.merge(app.state());
+  assert.equal(merged.get('prompt','symposium.'+first.id),'0');
+  assert.equal(merged.get('planned','T002'),true);
+});
+
+test('releasing a legacy symposium keeps its effective talks and preserves a later individual removal',async()=>{
+  const data=structuredClone(fixture),first=data.sessions[0],C=require('../web/core');
+  first.format='symposium';
+  const legacy=C.engine(C.newState('synthetic-demo'),'legacy');
+  legacy.set('prompt','symposium.'+first.id,'1');
+  legacy.set('planned','T002',false);
+  const app=boot(null,{data,state:legacy.state});
+  await app.click('plan-symposium',first.id);
+  assert.equal(app.state().registers['planned:T001'].value,true);
+  assert.equal(app.state().registers['planned:T002'].value,false);
+  assert.equal(app.state().registers['planned:T003'],undefined);
+  assert.deepEqual(app.state().registers['planned:T001'].stamp,legacy.state.registers['prompt:symposium.'+first.id].stamp);
+});
+
+test('poster priorities are ranked independently within each slot',async()=>{
+  const data=structuredClone(fixture);
+  for(const id of ['T001','T002','T004'])data.talks.find(t=>t.id===id).presentationType='poster';
+  const C=require('../web/core'),state=C.engine(C.newState('synthetic-demo'),'tester');
+  for(const id of ['T001','T002'])state.set('tier',id,'B');
+  const app=boot(null,{data,state:state.state});
+  await app.click('poster-visit','T002',{visit:'deep'});
+  await app.view('talks');
+  app.change('sort','poster-slot');
+  const html=app.el('#content').innerHTML;
+  assert.equal(app.el('#ptype').value,'poster');
+  assert.ok(html.indexOf('data-talk="T002"')<html.indexOf('data-talk="T001"'));
+  assert.equal((html.match(/枠内 1位/g)||[]).length,2);
+  assert.equal((html.match(/枠内 2位/g)||[]).length,1);
+  for(const id of ['T001','T002','T004'])await app.click('flag',id,{kind:'planned'});
+  await app.view('schedule');
+  await app.click('poster-route-sort');
+  const route=app.el('#content').innerHTML;
+  assert.match(route,/ポスター巡回リスト（枠内の優先順・3件）/);
+  assert.ok(route.indexOf('data-route="T002"')<route.indexOf('data-route="T001"'));
+});
+
+test('symposium choices use recorded AI tiers and reasons independently of personal labels', async () => {
+  const data=structuredClone(fixture);
+  for(const s of data.sessions)s.format='symposium';
+  data.sessions[1].start=data.sessions[0].start;
+  for(const t of data.talks)delete t.recommendation;
+  data.analysis={recommendations:{items:[
+    {presentationId:'T001',recommended:true,tier:'B',reasons:{direct:'Synthetic topic'}},
+    {presentationId:'T002',recommended:false,tier:'S',reasons:{direct:'Excluded item'}},
+    {presentationId:'T004',recommended:true,tier:'A',reasons:{method:'Synthetic <method>'}}
+  ]}};
+  const app=boot(null,{data});
+  await app.click('flag','T002',{kind:'attention'});
+  await app.view('symposia');
+  app.change('symDate',data.sessions[0].date);
+  const body=()=>app.el('#content').innerHTML;
+  assert.ok(body().indexOf('data-symposium="S-B"')<body().indexOf('data-symposium="S-A"'));
+  assert.ok(!body().includes('Excluded item'));
+  assert.ok(body().includes('この観点の理由は未収録'));
+  app.change('symAxis','method');
+  assert.ok(body().includes('Synthetic &lt;method&gt;'));
+  await app.click('sym-session','S-A');
+  assert.ok(body().includes('data-talk="T003"')&&!body().includes('data-talk="T004"'));
+  await app.view('symposia');
+  app.change('symDate',data.sessions.at(-1).date);
+  assert.ok(body().includes('data-symposium="S-C"')&&!body().includes('data-symposium="S-A"'));
+  assert.ok(body().includes('推薦演題の登録がない会場'));
 });
 
 

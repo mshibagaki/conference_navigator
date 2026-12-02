@@ -193,10 +193,36 @@ def compose(official, artifacts, *, preview=False, allow_unverified=False):
     return bundle
 
 
-def validate_bundle(data):
-    """Re-check even if a bundle has been manually edited after composition."""
+def expanded_program(data, *, allow_unverified=False):
+    """Validate late official listings separately from previously reviewed plans."""
+    if 'programAdditions' not in data:
+        return data
+    base = dict(data)
+    extra = base.pop('programAdditions')
+    if not isinstance(extra, dict) or extra.get('conferenceDigest') != conference_digest(base):
+        raise ValueError('programAdditions: official source mismatch')
+    if extra.keys() - {'conferenceDigest', 'rooms', 'sessions', 'talks'}:
+        raise ValueError('programAdditions: only official program records can be added')
+    for key in ('rooms', 'sessions', 'talks'):
+        records = extra.get(key, [])
+        if not isinstance(records, list):
+            raise ValueError('programAdditions: expected a list of ' + key)
+        base[key] = base[key] + records
+    if 'expectedTalkCount' in base['conference']:
+        base['conference'] = dict(base['conference'], expectedTalkCount=base['conference']['expectedTalkCount'] + len(extra.get('talks', [])))
+    errors, _ = validate_official({k: v for k, v in base.items() if k != 'analysis'}, allow_unverified)
+    if errors:
+        raise ValueError('\n'.join(errors))
+    return base
+
+
+def validate_bundle(data, *, allow_unverified=True):
+    """Re-check the reviewed inputs and return the validated presentation catalogue."""
     analysis = data.get('analysis')
     if not isinstance(analysis, dict):
-        return
-    official = copy.deepcopy(data); official.pop('analysis')
+        if 'programAdditions' in data:
+            raise ValueError('Program additions require a composed bundle')
+        return data
+    official = copy.deepcopy(data); official.pop('analysis'); official.pop('programAdditions', None)
     compose(official, {k: analysis.get(k) for k in ARTIFACTS}, preview=analysis.get('preview') is True, allow_unverified=True)
+    return expanded_program(data, allow_unverified=allow_unverified)

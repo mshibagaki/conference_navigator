@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from conference_navigator.__main__ import ROOT, private_path
+from conference_navigator.__main__ import ROOT, private_path, apply_title_translations
 from conference_navigator.validate import validate
 
 FIXTURE = ROOT / 'examples/synthetic/conference.json'
@@ -39,7 +40,7 @@ def pdf(path, pages=5):
 
 
 def cli(*args):
-    return subprocess.run(['python3', '-m', 'conference_navigator', *map(str, args)], cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run([sys.executable, '-m', 'conference_navigator', *map(str, args)], cwd=ROOT, capture_output=True, text=True)
 
 
 class PipelineTests(unittest.TestCase):
@@ -50,6 +51,48 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(validate(self.data), ([], []))
         self.data['talks'][0]['sessionId'] = 'missing'
         self.assertTrue(any('session' in x for x in validate(self.data)[0]))
+
+    def test_display_translation_rejects_reused_id_with_changed_title(self):
+        talk = self.data['talks'][0]
+        entry = {'original': talk['title'], 'titleJa': '架空の表示訳'}
+        overlay = {'conferenceId': self.data['conference']['id'], 'titles': {talk['id']: entry}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'presentation_titles.ja.json'
+            path.write_text(json.dumps(overlay), encoding='utf-8')
+            translated = copy.deepcopy(self.data)
+            apply_title_translations(translated, path)
+            self.assertEqual(translated['talks'][0]['titleOriginal'], talk['title'])
+            self.assertEqual(translated['talks'][0]['titleJa'], entry['titleJa'])
+            talk['title'] = 'Different fictional presentation'
+            with self.assertRaisesRegex(ValueError, 'Original title changed'):
+                apply_title_translations(self.data, path)
+
+    def test_optional_poster_review_build_from_session_format(self):
+        talk = self.data['talks'][0]
+        session = next(s for s in self.data['sessions'] if s['id'] == talk['sessionId'])
+        session['format'] = 'poster'
+        talk.pop('presentationType', None)
+        review = {'conferenceId': self.data['conference']['id'],
+                  'rows': [{'presentationId': talk['id'], 'scores': [12, 14, 9, 3, 5]}],
+                  'rankings': [], 'blocks': []}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            data, overlay, html = (root / name for name in ('input.json', 'review.json', 'index.html'))
+            data.write_text(json.dumps(self.data))
+            overlay.write_text(json.dumps(review))
+            result = cli('build', '--data', data, '--poster-review', overlay, '--output', html)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            def embedded():
+                return json.loads(html.read_text(encoding='utf-8').split('id="conference-data">')[1].split('</script>')[0])
+            self.assertEqual(embedded()['posterReview'], review)
+            self.assertEqual(cli('build', '--data', data, '--output', html, '--force').returncode, 0)
+            self.assertNotIn('posterReview', embedded())
+            talk['presentationType'] = 'oral'
+            data.write_text(json.dumps(self.data))
+            rejected = cli('build', '--data', data, '--poster-review', overlay, '--output', html, '--force')
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('unknown or duplicate poster', rejected.stderr)
+            self.assertNotIn('posterReview', embedded())
 
     def test_unverified_times_are_visible_and_strict_build_stops(self):
         self.data['talks'][0]['end'] = ''

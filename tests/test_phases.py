@@ -2,11 +2,12 @@ import copy
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 from conference_navigator.__main__ import ROOT
-from conference_navigator.pipeline import artifact_digest, compose, validate_bundle
+from conference_navigator.pipeline import artifact_digest, compose, validate_bundle, expanded_program, conference_digest
 
 
 class PhaseTests(unittest.TestCase):
@@ -14,6 +15,23 @@ class PhaseTests(unittest.TestCase):
         root = ROOT / 'examples/synthetic'
         self.official = json.loads((root / 'official.json').read_text())
         self.layers = {kind: json.loads((root / (filename + '.json')).read_text()) for kind, filename in [('topicMap', 'topic_map'), ('interest', 'user_interest'), ('recommendations', 'recommendations'), ('schedule', 'schedule')]}
+
+    def test_late_official_listings_preserve_reviewed_plan_and_reject_collisions(self):
+        bundle = compose(self.official, self.layers)
+        talk = dict(bundle['talks'][0], id='LUNCH-FICTIONAL', kind='lunch')
+        extra = {'conferenceDigest': conference_digest(self.official), 'talks': [talk]}
+        bundle['programAdditions'] = extra
+        validate_bundle(bundle)
+        program = expanded_program(bundle)
+        self.assertEqual(program['talks'][-1], talk)
+        self.assertNotIn(talk, self.official['talks'])
+        self.assertEqual(program['analysis']['schedule'], self.layers['schedule'])
+        extra['talks'] = [bundle['talks'][0]]
+        with self.assertRaisesRegex(ValueError, 'duplicate ID'):
+            expanded_program(bundle)
+        extra['conferenceDigest'] = 'outdated'
+        with self.assertRaisesRegex(ValueError, 'source mismatch'):
+            expanded_program(bundle)
 
     def rehash(self):
         self.layers['recommendations']['interestDigest'] = artifact_digest(self.layers['interest'])
@@ -78,7 +96,7 @@ class PhaseTests(unittest.TestCase):
         bundle['analysis']['schedule']['items'].append({'kind': 'talk', 'presentationId': 'T004'})
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp); source = tmp/'bundle.json'; source.write_text(json.dumps(bundle)); output = tmp/'index.html'
-            result = subprocess.run(['python3','-m','conference_navigator','build','--data',str(source),'--output',str(output)],cwd=ROOT,capture_output=True,text=True)
+            result = subprocess.run([sys.executable,'-m','conference_navigator','build','--data',str(source),'--output',str(output)],cwd=ROOT,capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0); self.assertFalse(output.exists())
 
     def test_preparation_rejects_unknown_duplicate_and_malformed_cards(self):

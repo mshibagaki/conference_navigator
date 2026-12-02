@@ -17,6 +17,17 @@ CLIは入力の分離・PDF物理ページ単位の文字抽出・形式検査�
 |生成|app/index.html、隣のPDF、build-report.json|オフライン利用、本文・図・リンク、ハッシュ|
 |最終検証|validation.md|原本照合箇所、機能確認、実機確認の有無、残る制約|
 
+## 公式情報だけで試す
+
+検索・ラベル・メモから試したいという明示依頼がある場合は、照合した公式情報だけを使ってプレビューを作れます。以下の `PRIVATE_DIR` はリポジトリ外の作業先です。
+
+```sh
+python -m conference_navigator compose --conference PRIVATE_DIR/conference.json --preview --output PRIVATE_DIR/catalog-preview.json
+python -m conference_navigator build --data PRIVATE_DIR/catalog-preview.json --pdf PRIVATE_DIR/sources/abstracts.pdf --output PRIVATE_DIR/preview/index.html
+```
+
+初回は「演題検索・メモ」が全日程で開きます。番号や著者名で検索し、「★ 注目」を付け、メモを書いて保存した後、「メモあり」で見つけ直します。利用者が次に希望する内容に応じて研究関心・候補・予定を追加します。プレビューで書いたメモは「保存・受け渡し」でJSONを書き出し、同じ演題IDを使う完成版へ取り込めます。原本未照合の情報が残る場合は、未確認箇所を伝え、暫定版として作るときに限り両コマンドに `--allow-unverified` を指定します。
+
 ## 抽出の判断
 
 - 段組みPDFは、同じページでも左段・右段が入れ替わることがあります。演題IDを区切りとして複数発表が混ざっていないか読み直します。
@@ -44,6 +55,8 @@ PDFビューアの1ページ目を `pdfPage=1` とします。冊子に印刷さ
 2. 利用者の研究関心、評価軸と配点、対象セッションを確認します。各項目の判断根拠と確信度を残します。自動選別を併用する場合は、個別に読んだ範囲と自動評価の範囲を記録します。
 3. 発表者の在席枠と本人の固定予定を確認し、移動・予備時間・代替候補を含む巡回案を作ります。
 4. 評価表、ガイド、クイックリストの演題番号・時刻・点数を照合し、出典と未確認事項を添えてリポジトリ外に保存します。
+
+個人用HTMLへ組み込む場合は、既存の `build` に `--poster-review PRIVATE_DIR/poster-review.json` を追加します。JSONには `conferenceId`、`rows`（`presentationId`、5項目の `scores`、評価・質問など）、`rankings`（`label` と演題 `ids`）、`blocks`（`sessionId`、`priorityIds`、`alternativeIds`、`visits`）を用意します。各訪問は `presentationId` と `start`・`end` を持ちます。この画面のメモと分類ラベルは、同じ演題IDを使う既存の保存・受け渡しに含まれます。
 
 ## 自動化の境界
 

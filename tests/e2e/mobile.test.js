@@ -64,7 +64,9 @@ test('phone width: tag buttons are visible in the note form; a tagged note and a
   await ta.press('Control+Enter');await x.shot('02-note-saved');
   await flag(p,'T001','attention').click();
   await p.reload();await p.locator('#content .card').first().waitFor();
-  assert.ok(await p.locator('[data-talk="T001"]').first().isVisible(),'reload returns to the opened talk');
+  assert.ok(await p.locator('[data-talk="T001"]').first().isVisible(),'reload returns to the talk');
+  assert.equal(await openTalk(p,'T001').getAttribute('aria-expanded'),'false');
+  await openTalk(p,'T001').click();
   assert.ok((await p.locator('[data-talk="T001"]').first().innerText()).includes('phone note'));
   assert.equal(await p.locator('[data-talk="T001"] [data-action="flag"][data-kind="attention"]').first().getAttribute('aria-pressed'),'true');
   assert.deepEqual(x.errors,[]);await x.context.close();
@@ -101,7 +103,10 @@ test('phone width: unusable or lost storage is reported on the dashboard',async 
 test('phone width: own event, overlap warning and printable sheet; related talks render inside an opened talk',async t=>{
   const x=await phone(t);if(!x)return;const p=x.page;
   await view(p,'talks');await openTalk(p,'T001').click();await flag(p,'T001','planned').click();
-  await view(p,'schedule');await action(p,'add-event').click();await p.locator('#dialog input[name="title"]').fill('Lab meeting');
+  await view(p,'schedule');
+  const own=p.locator('details.my-plan');
+  assert.equal(await own.getAttribute('open'),null);
+  await own.locator('summary').click();await action(p,'add-event').click();await p.locator('#dialog input[name="title"]').fill('Lab meeting');
   await p.locator('#dialog input[name="start"]').fill('09:10');await p.locator('#dialog input[name="end"]').fill('09:30');await p.locator('#dialog button.primary').click();
   assert.ok(await p.getByText('聴講予定と重複：T001',{exact:false}).first().isVisible());await x.shot('06-own-event');
   await action(p,'plan-sheet').click();assert.ok(await p.locator('table.sheet').first().isVisible());assert.ok((await p.locator('table.sheet').first().innerText()).includes('Lab meeting'));await x.shot('07-sheet');

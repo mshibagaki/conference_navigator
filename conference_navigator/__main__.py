@@ -5,12 +5,13 @@ from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 
 from .validate import validate
-from .pipeline import compose, validate_bundle, artifact_digest, conference_digest
+from .pipeline import compose, validate_bundle, artifact_digest, conference_digest, expanded_program
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -78,11 +79,109 @@ PDFの印刷ページとPDFの物理ページを区別してください。
     print('Next: read CODEX_START_HERE.md; follow the phase prompts; create official facts and separate AI artifacts.')
 
 
+def apply_title_translations(data, path):
+    """Apply optional display titles after validating the original source data."""
+    if not path.is_file():
+        return
+    if data['dataClass'] == 'private':
+        private_path(path)
+    overlay = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(overlay, dict) or overlay.get('conferenceId') != data['conference']['id']:
+        raise ValueError('Title translations belong to a different conference')
+    titles = overlay.get('titles')
+    by_id = {t['id']: t for t in data['talks']}
+    if not isinstance(titles, dict) or titles.keys() - by_id.keys():
+        raise ValueError('Invalid title translations or unknown presentation ID')
+    for talk_id, entry in titles.items():
+        talk = by_id[talk_id]
+        if not isinstance(entry, dict) or entry.get('original') != talk['title']:
+            raise ValueError('Original title changed; review translation before building')
+        translation = entry.get('titleJa')
+        if not isinstance(translation, str) or not translation.strip():
+            raise ValueError('Missing Japanese title')
+        talk['titleOriginal'] = talk['title']
+        talk['titleJa'] = translation
+        talk['titleJaSource'] = entry.get('method', '')
+        talk['title'] += ' / ' + translation
+
+
+def read_poster_review(path, data):
+    review = json.loads(private_path(path).read_text(encoding='utf-8'))
+    if not isinstance(review, dict) or review.get('conferenceId') != data['conference']['id']:
+        raise ValueError('Poster review: conference ID mismatch')
+    weights = review.get('scoreWeights', [30, 25, 20, 15, 10])
+    if (not isinstance(weights, list) or len(weights) != 5
+            or any(type(weight) is not int or weight < 0 for weight in weights) or sum(weights) != 100):
+        raise ValueError('Poster review: expected five nonnegative score weights summing to 100')
+    sessions = {s['id']: s for s in data['sessions']}
+    def is_poster(talk):
+        if talk.get('kind', 'talk') != 'talk':
+            return False
+        if talk.get('presentationType'):
+            return talk['presentationType'] == 'poster'
+        return 'poster' in (talk.get('format'), sessions[talk['sessionId']].get('format'))
+
+    posters = {t['id']: t for t in data['talks'] if is_poster(t)}
+    rows, rankings, blocks = (review.get(key) for key in ('rows', 'rankings', 'blocks'))
+    if not all(isinstance(value, list) and all(isinstance(item, dict) for item in value)
+               for value in (rows, rankings, blocks)):
+        raise ValueError('Poster review: rows, rankings and blocks must be lists of records')
+    ids = set()
+    for row in rows:
+        key = row.get('presentationId')
+        scores = row.get('scores')
+        if not isinstance(key, str) or key not in posters or key in ids:
+            raise ValueError('Poster review: unknown or duplicate poster')
+        tags = row.get('tags', [])
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+            raise ValueError('Poster review: tags must be a list of strings')
+        if not isinstance(scores, list) or len(scores) != 5 or any(
+            type(score) is not int or not 0 <= score <= maximum
+            for score, maximum in zip(scores, (30, 25, 20, 15, 10))
+        ):
+            raise ValueError('Poster review: invalid component scores')
+        ids.add(key)
+
+    def check_ids(keys, allowed):
+        if (not isinstance(keys, list) or not all(isinstance(key, str) for key in keys)
+                or len(keys) != len(set(keys)) or not set(keys) <= allowed):
+            raise ValueError('Poster review: invalid poster references')
+
+    for ranking in rankings:
+        check_ids(ranking.get('ids'), ids)
+    used_sessions = set()
+    for block in blocks:
+        key = block.get('sessionId')
+        session = sessions.get(key) if isinstance(key, str) else None
+        if not session or key in used_sessions:
+            raise ValueError('Poster review: unknown or duplicate session')
+        used_sessions.add(key)
+        eligible = {pid for pid in ids if posters[pid]['sessionId'] == key}
+        check_ids(block.get('priorityIds'), eligible)
+        check_ids(block.get('alternativeIds'), eligible)
+        visits = block.get('visits')
+        if not isinstance(visits, list) or not all(isinstance(visit, dict) for visit in visits):
+            raise ValueError('Poster review: visits must be a list')
+        check_ids([v.get('presentationId') for v in visits], eligible)
+        previous_end = session['start']
+        for visit in visits:
+            start, end = visit.get('start', ''), visit.get('end', '')
+            if not all(isinstance(time, str) and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', time) for time in (start, end)):
+                raise ValueError('Poster review: malformed visit time')
+            if not session.get('end') or not previous_end <= start < end <= session['end']:
+                raise ValueError('Poster review: overlapping or out-of-session visit')
+            previous_end = end
+        fixed = block.get('fixedPresentationId')
+        if fixed and (not isinstance(fixed, str) or visits or fixed not in posters or posters[fixed]['sessionId'] != key):
+            raise ValueError('Poster review: invalid fixed presentation')
+    return review
+
+
 def build(args):
     data_path = Path(args.data).expanduser().resolve()
     data = json.loads(data_path.read_text(encoding='utf-8'))
+    data = validate_bundle(data, allow_unverified=args.allow_unverified)
     errors, warnings = validate(data, allow_unverified=args.allow_unverified)
-    validate_bundle(data)
     if data.get('analysis', {}).get('preview'):
         warnings.append('Preview: interests/recommendations/schedule are not all user-confirmed')
     if errors:
@@ -111,6 +210,9 @@ def build(args):
         target = output.parent / conf['pdfFilename']
         if target.resolve() != pdf.resolve() and target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             raise ValueError('A different PDF already exists beside the output. Choose another output directory')
+    apply_title_translations(data, data_path.with_name('presentation_titles.ja.json'))
+    if args.poster_review:
+        data['posterReview'] = read_poster_review(args.poster_review, data)
     if args.render_assets and not pdf:
         raise ValueError('--render-assets requires --pdf')
     if args.render_assets:
@@ -165,7 +267,8 @@ def main():
     p = sub.add_parser('validate', help='Validate AI-normalized conference JSON')
     p.add_argument('--data', required=True); p.add_argument('--allow-unverified', action='store_true')
     def validate_command(a):
-        errors, warnings = validate(json.loads(Path(a.data).read_text(encoding='utf-8')), allow_unverified=a.allow_unverified)
+        data = json.loads(Path(a.data).read_text(encoding='utf-8'))
+        errors, warnings = validate(validate_bundle(data, allow_unverified=a.allow_unverified), allow_unverified=a.allow_unverified)
         for error in errors:
             print('ERROR: ' + error)
         for warning in warnings:
@@ -201,11 +304,19 @@ def main():
         if out.exists() and not a.force:
             raise ValueError('Output exists; choose another filename or use --force')
         bundle = compose(official, artifacts, preview=a.preview, allow_unverified=a.allow_unverified)
+        additions = official_path.with_name('program_additions.json')
+        if additions.is_file():
+            if official.get('dataClass') == 'private':
+                private_path(additions)
+            if additions.resolve() == out:
+                raise ValueError('Do not overwrite the program additions input')
+            bundle['programAdditions'] = json.loads(additions.read_text(encoding='utf-8'))
+            expanded_program(bundle, allow_unverified=a.allow_unverified)
         out.parent.mkdir(parents=True, exist_ok=True); dump(out, bundle)
         print('Composed a delivery bundle. Official/AI inputs and user state were not modified.')
     p.set_defaults(run=compose_command)
     p = sub.add_parser('build', help='Create self-contained HTML in an external private directory')
-    p.add_argument('--data', required=True); p.add_argument('--output', required=True); p.add_argument('--pdf'); p.add_argument('--render-assets', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true'); p.add_argument('--versioned-copy', action='store_true', help='Also write <name>-YYYYMMDD-HHMM.html beside the output'); p.set_defaults(run=build)
+    p.add_argument('--data', required=True); p.add_argument('--output', required=True); p.add_argument('--pdf'); p.add_argument('--render-assets', action='store_true'); p.add_argument('--allow-unverified', action='store_true'); p.add_argument('--force', action='store_true'); p.add_argument('--versioned-copy', action='store_true', help='Also write <name>-YYYYMMDD-HHMM.html beside the output'); p.add_argument('--poster-review', help='Optional private poster evaluation and route JSON'); p.set_defaults(run=build)
     try:
         args = parser.parse_args(); args.run(args)
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
