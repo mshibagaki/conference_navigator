@@ -262,9 +262,13 @@
     const planned=flag('planned',t.id);
     return kind==='all'||kind==='poster-quick'&&posterVisit(t.id)==='quick'||kind==='poster-deep'&&posterVisit(t.id)==='deep'||kind==='recommended'&&recommendation(t)?.recommended||kind==='attention'&&flag('attention',t.id)||kind==='planned'&&planned||kind==='either'&&(planned||flag('attention',t.id))||kind==='done'&&flag('done',t.id)||kind==='missed'&&flag('missed',t.id)||kind==='notes'&&noteList(t.id).length>0||kind==='picks'&&!!picksFor(t.id)}
   function button(action,label,id='',extra=''){return '<button data-action="'+action+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>'}
+  function flagButton(t,kind){
+    const selected=!!flag(kind,t.id);
+    const labels={attention:'★ 注目',planned:selected?'✓ 聴講予定に追加済み（解除）':'聴講予定に追加',done:'聴講済み',missed:'見送り'};
+    return button('flag',labels[kind],t.id,'data-kind="'+kind+'" aria-pressed="'+selected+'"');
+  }
   function flags(t){
-    const labels={attention:'★ 注目',planned:flag('planned',t.id)?'✓ 聴講予定に追加済み（解除）':'聴講予定に追加',done:'聴講済み',missed:'見送り'};
-    return '<div class="actions">'+Object.entries(labels).map(([kind,label])=>button('flag',label,t.id,'data-kind="'+kind+'" aria-pressed="'+!!flag(kind,t.id)+'"')).join('')+'</div>'+posterVisitControls(t.id);
+    return '<div class="actions">'+['attention','planned','done','missed'].map(kind=>flagButton(t,kind)).join('')+'</div>'+posterVisitControls(t.id);
   }
   function findTalkForPlan(){return button('catalog-search','演題を探して予定に追加','','class="primary"')}
   function pdfLink(page,label){return page?'<a href="#" data-action="pdf" data-page="'+Number(page)+'">'+esc(label||'PDF p.'+page)+'</a>':''}
@@ -698,7 +702,7 @@
       if(collisions.length)html+='<div class="warning">重複：'+collisions.map(x=>esc(x.id)+' '+clash(t,x)+'分').join(' / ')+'</div>';
       if(view==='schedule'){const evs=myEvents().filter(ev=>ev.date===t.date&&overlapMin(ev,t)>0);if(evs.length)html+='<div class="warning">自分の予定と重複：'+evs.map(ev=>esc(ev.title)).join(' / ')+'</div>';if(outsideTrip(t.date,start(t),end(t)))html+='<div class="warning">到着前・出発後の予定です</div>'}
       if(t.source?.status!=='verified')html+=reviewMark(t);
-      if(openId!==t.id)html+='<div class="talk-tools">'+button('flag','★ 注目',t.id,'data-kind="attention" aria-pressed="'+!!flag('attention',t.id)+'"')+button('open','メモ・分類を開く',t.id)+'</div>';
+      if(openId!==t.id)html+='<div class="talk-tools">'+flagButton(t,'attention')+flagButton(t,'planned')+button('open','メモ・分類を開く',t.id)+'</div>';
       html+=openId===t.id?panel(t):abstractDetails(t);html+='</article>';previous=t;
     }
     if(view==='talks'&&!rows.length){
@@ -900,7 +904,7 @@
       showDialog('使い方ガイド',
         '<ol class="guide-steps">'
         + '<li><strong>演題を探す</strong><p>「演題検索・メモ」は最初に全日程を表示します。タイトル、著者、所属、演題番号で検索できます。</p></li>'
-        + '<li><strong>候補と予定を分ける</strong><p>気になる演題に「★ 注目」を付けます。聴きに行く演題は「メモ・分類を開く」から「聴講予定に追加」を選びます。「分類ラベル」で候補やメモのある演題を絞れます。</p></li>'
+        + '<li><strong>候補と予定を分ける</strong><p>気になる演題に「★ 注目」を付けます。聴きに行く演題は、隣の「聴講予定に追加」を押します。「分類ラベル」で候補やメモのある演題を絞れます。</p></li>'
         + '<li><strong>メモを残す</strong><p>演題を開き、メモ欄に書いて「メモを追加」を押します。「疑問」などのタグを押すと見出しを挿入できます。演題に結び付かない記録は「自由メモ」へ。</p></li>'
         + '<li><strong>自分の関心で予習する</strong><p>「設定」で研究関心を入力し、演題の「3分予習をコピー」でAIへの依頼文を作れます。</p></li>'
         + '<li><strong>別の端末へ持ち出す</strong><p>「保存・受け渡し」からJSONを書き出し、移行先の同じ学会のアプリに取り込みます。メモと研究関心も含まれます。</p></li></ol>'

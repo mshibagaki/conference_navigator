@@ -176,10 +176,11 @@ test('catalogue starts on all days, retains a selected day on reload and can bro
 test('attendance list explains its filters when a registered talk is on another day',async()=>{
   const x=boot();
   await x.view('talks');
-  await x.click('open','T006');
-  assert.match(x.el('#content').innerHTML,/aria-pressed="false">聴講予定に追加/);
+  const talk=()=>x.el('#content').innerHTML.match(/<article class="card" data-talk="T006">[\s\S]*?<\/article>/)?.[0]||'';
+  assert.match(talk(),/<div class="talk-tools">[^<]*<button[^>]+data-kind="attention"[^>]*>★ 注目<\/button><button[^>]+data-kind="planned" aria-pressed="false">聴講予定に追加<\/button><button[^>]*>メモ・分類を開く/);
   await x.click('flag','T006',{kind:'planned'});
-  assert.match(x.el('#content').innerHTML,/aria-pressed="true">✓ 聴講予定に追加済み（解除）/);
+  assert.match(talk(),/data-kind="planned" aria-pressed="true">✓ 聴講予定に追加済み（解除）/);
+  assert.match(talk(),/class="open-talk"[^>]+aria-expanded="false"/);
   await x.view('schedule');
   assert.match(x.el('#date').innerHTML,/<option value="all" selected>/);
   assert.match(x.el('#content').innerHTML,/data-talk="T006"/);
@@ -188,6 +189,9 @@ test('attendance list explains its filters when a registered talk is on another 
   assert.doesNotMatch(x.el('#content').innerHTML,/演題を探して予定に追加/);
   await x.click('reset-filters');
   assert.match(x.el('#content').innerHTML,/data-talk="T006"/);
+  await x.click('flag','T006',{kind:'planned'});
+  assert.equal(x.state().registers['planned:T006'].value,false);
+  assert.doesNotMatch(x.el('#content').innerHTML,/data-talk="T006"/);
 });
 
 test('a chosen plan date survives navigation and reload; showing other days preserves the remaining filters and saved data',async()=>{
