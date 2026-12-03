@@ -27,6 +27,9 @@ docs/WORKFLOW.md
 examples/synthetic/conference.json
 examples/synthetic/learning-forum/forum-demo.pdf
 examples/synthetic/learning-forum/official.json
+examples/synthetic/learning-forum/poster-review.json
+examples/synthetic/learning-forum/recommendations.json
+examples/synthetic/learning-forum/user_interest.json
 docs/TUTORIAL.md
 examples/synthetic/official.json
 examples/synthetic/recommendations.json

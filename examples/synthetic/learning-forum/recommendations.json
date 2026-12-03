@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "learning-attention-demo",
+  "conferenceDigest": "77162ad97f7d741c3cdc707bd2ff5f4826af518667b6f6a3905d94d55d35c864",
+  "kind": "recommendations",
+  "reviewed": false,
+  "reviewNote": "操作デモ用の架空の推薦例。",
+  "interestDigest": "db5039304eba3edea27120d1a6013d0692a5970b179b5dc87ca1b4e5704396f6",
+  "items": [
+    {
+      "presentationId": "S-01",
+      "recommended": true,
+      "tier": "S",
+      "reasons": {
+        "direct": "中断後に読解へ戻る手がかりを直接扱う。",
+        "method": "再開までの速さと読解の理解度を分けて測る。",
+        "career": "読解教材を設計する際の評価項目を検討できる。"
+      }
+    },
+    {
+      "presentationId": "S-02",
+      "recommended": true,
+      "tier": "A",
+      "reasons": {
+        "direct": "通知の予告が中断前と再開後に及ぼす影響を比較する。",
+        "method": "予告による待ち時間と再開時間を両方測る。",
+        "career": "学習ツールで通知を出すタイミングの設計に使える。"
+      }
+    },
+    {
+      "presentationId": "S-03",
+      "recommended": true,
+      "tier": "A",
+      "reasons": {
+        "direct": "本文に戻るときの手がかりを教材側から検討する。",
+        "method": "図と本文の間をどう移動したかを閲覧記録から追う。",
+        "career": "教材の図説明と案内を作る際の比較例になる。"
+      }
+    }
+  ]
+}

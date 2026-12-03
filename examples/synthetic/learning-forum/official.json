@@ -10,9 +10,9 @@
       "2027-06-13"
     ],
     "pdfFilename": "forum-demo.pdf",
-    "pdfPages": 7,
-    "expectedTalkCount": 12,
-    "sourceSha256": "25d1a3f691b9031d70f229092f1bcc8606fc247622df7c03f2c9f08ec4efc8d7"
+    "pdfPages": 9,
+    "expectedTalkCount": 16,
+    "sourceSha256": "e36691c81432be0a83f972777053791d5227c09a830a699e1a6d72160ece1876"
   },
   "rooms": [
     {
@@ -48,6 +48,32 @@
       "start": "09:45",
       "end": "10:25",
       "format": "poster",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    },
+    {
+      "id": "sym-attention",
+      "title": "注意の中断と学びの再開",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "10:40",
+      "end": "11:20",
+      "format": "symposium",
+      "source": {
+        "pdfPage": 2,
+        "printedPage": "01"
+      }
+    },
+    {
+      "id": "sym-materials",
+      "title": "教材の見せ方と理解の手がかり",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:20",
+      "format": "symposium",
       "source": {
         "pdfPage": 2,
         "printedPage": "01"
@@ -237,6 +263,102 @@
       "source": {
         "pdfPage": 5,
         "printedPage": "04",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "S-01",
+      "sessionId": "sym-attention",
+      "title": "中断前の手がかりは読解を助けるか",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "10:40",
+      "end": "11:00",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "時枝 ひより",
+          "affiliation": "架空・注意と読解研究室"
+        }
+      ],
+      "abstract": "文章から離れる直前に、読みかけの段落の要点を一語で記録する課題を設けた。架空の参加者32名では、記録した語を再開時に提示すると、最初に読み直す箇所を早く見つけた。読後の理解得点の差は小さかったため、再開速度と理解度を別に測る必要がある。",
+      "source": {
+        "pdfPage": 8,
+        "printedPage": "07",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "S-03",
+      "sessionId": "sym-materials",
+      "title": "短い図説明は本文への戻り方を変えるか",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "10:40",
+      "end": "11:00",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "綴野 すい",
+          "affiliation": "架空・教材設計研究室"
+        }
+      ],
+      "abstract": "説明文の図に、対応する段落を示す短い説明を添えた。架空の参加者28名の閲覧記録では、説明のある場合に図から関係する段落へ戻る割合が高かった。説明だけで答えに気づく問題もあったため、参照先の案内と解答の手がかりを切り分けて試す。",
+      "source": {
+        "pdfPage": 9,
+        "printedPage": "08",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "S-02",
+      "sessionId": "sym-attention",
+      "title": "通知の予告は課題の切り替えを助けるか",
+      "date": "2027-06-12",
+      "roomId": "A",
+      "start": "11:00",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "窓辺 こはる",
+          "affiliation": "架空・学習環境研究室"
+        }
+      ],
+      "abstract": "架空の参加者30名が分類課題を行い、通知の直前に短い予告を出す条件と出さない条件を経験した。予告ありでは作業に戻る時間が短かったが、予告から通知までの間に手が止まる人もいた。再開の速さと中断前の負担を合わせて評価する。",
+      "source": {
+        "pdfPage": 8,
+        "printedPage": "07",
+        "programPdfPage": 2,
+        "status": "verified"
+      }
+    },
+    {
+      "id": "S-04",
+      "sessionId": "sym-materials",
+      "title": "文章の区切りが図の参照順に与える影響",
+      "date": "2027-06-12",
+      "roomId": "B",
+      "start": "11:00",
+      "end": "11:20",
+      "kind": "talk",
+      "presentationType": "oral",
+      "authors": [
+        {
+          "name": "段乃 ゆら",
+          "affiliation": "架空・文章と図の研究室"
+        }
+      ],
+      "abstract": "図を見ながら説明を読む課題で、同じ本文を一段落または三つの段落で提示した。架空の参加者26名では、短い段落に分けた場合に対応する図を探しやすかった。段落分けの効果が画面の幅によって変わるかは検討していない。",
+      "source": {
+        "pdfPage": 9,
+        "printedPage": "08",
         "programPdfPage": 2,
         "status": "verified"
       }

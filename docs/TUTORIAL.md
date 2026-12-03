@@ -1,25 +1,26 @@
 # はじめての学会ナビ
 
-このアプリは、利用者がCodexなどのAIに言葉で依頼し、できたものを試しながら直していく使い方を想定しています（バイブコーディング）。このチュートリアルでは、架空の「学びと注意の研究フォーラム」で検索用アプリを作り、演題を一つ選んでメモを保存します。手元に完成したHTMLがある方は手順2から始めてください。演題番号は、お手元の学会の番号に読み替えます。
+このアプリは、利用者がCodexなどのAIに言葉で依頼し、できたものを試しながら直していく使い方を想定しています（バイブコーディング）。このチュートリアルでは、架空の「学びと注意の研究フォーラム」で、演題検索とメモ、シンポジウム比較、ポスターの選定を試します。手元に完成したHTMLがある方は手順2から始めてください。演題番号は、お手元の学会の番号に読み替えます。
 
 ## 1. デモを作って開く
 
-[デモ要旨集（PDF）](../examples/synthetic/learning-forum/forum-demo.pdf)の2ページ目に日程表、3ページ目に会場図があります。口頭4件・ポスター8件のタイトル、著者、所属、要旨、掲載ページを[入力用データ](../examples/synthetic/learning-forum/official.json)に収録しています。
+[デモ要旨集（PDF）](../examples/synthetic/learning-forum/forum-demo.pdf)の2ページ目に日程表、3ページ目に会場図、8・9ページ目にシンポジウムの要旨があります。[入力用データ](../examples/synthetic/learning-forum/official.json)には、一般口頭4件、シンポジウム2枠4件、ポスター8件の計16件を収録しています。
 
 このリポジトリを開いたAIに、次の文をそのまま渡してください。
 
-> 同梱の「学びと注意の研究フォーラム」で検索・メモを試したいです。examples/synthetic/learning-forum の公式データとPDFを使って、リポジトリの外にプレビューを作ってください。PDFへのリンクも開けるようにして、HTMLの場所と最初に試す操作を教えてください。
+> 同梱の「学びと注意の研究フォーラム」で、検索・メモ、シンポジウム比較、ポスター巡回・評価を試したいです。チュートリアルの手順で、架空の推薦と評価も入ったプレビューをリポジトリの外に作ってください。PDFへのリンクも開けるようにして、HTMLの場所を教えてください。
 
-コマンドで直接作る場合は、リポジトリをダウンロードして展開し、READMEがあるフォルダーでターミナルを開きます。Python 3.11以上で次の2行を順に実行してください。Windowsで `python` が見つからなければ `py -3` に置き換えます。
+コマンドで直接作る場合は、READMEがあるフォルダーでターミナルを開き、Python 3.11以上で次の3行を順に実行します。Windowsで `python` が見つからなければ `py -3` に置き換えます。
 
 ```sh
-python -m conference_navigator compose --conference examples/synthetic/learning-forum/official.json --preview --output ../forum-demo/bundle.json
-python -m conference_navigator build --data ../forum-demo/bundle.json --output ../forum-demo/index.html
+python -m conference_navigator compose --conference examples/synthetic/learning-forum/official.json --interest examples/synthetic/learning-forum/user_interest.json --recommendations examples/synthetic/learning-forum/recommendations.json --preview --output ../forum-demo/bundle.json
+python -c "from shutil import copyfile; copyfile('examples/synthetic/learning-forum/poster-review.json', '../forum-demo/poster-review.json'); copyfile('examples/synthetic/learning-forum/forum-demo.pdf', '../forum-demo/forum-demo.pdf')"
+python -m conference_navigator build --data ../forum-demo/bundle.json --poster-review ../forum-demo/poster-review.json --output ../forum-demo/index.html
 ```
 
-リポジトリと同じ階層にできた **forum-demo** フォルダーに、サンプルの **forum-demo.pdf** を同じ名前でコピーします。**index.html** をブラウザで開くと「演題検索・メモ」に12件が表示されます。「プレビュー」の表示は、推薦・聴講予定をまだ作っていない段階を示します。出力先がすでにある場合は、上の2行で別のフォルダー名を使ってください。
+リポジトリと同じ階層にできた **forum-demo** フォルダーの **index.html** をブラウザで開きます。「演題検索・メモ」に16件が表示され、「シンポジウム比較」と「ポスター巡回・評価」も開けます。デモの推薦と評価は架空の研究関心に基づく例です。聴講予定はアプリを操作して登録できます。出力先がすでにある場合は、3行すべてで別のフォルダー名を使ってください。
 
-会場図と日程表もHTML内に画像として表示したい場合は、Popplerの `pdfinfo` と `pdftoppm` を用意し、2行目に `--pdf examples/synthetic/learning-forum/forum-demo.pdf --render-assets` を加えます。この方法ではPDFも自動でコピーされます。
+会場図と日程表もHTML内に画像として表示したい場合は、Popplerの `pdfinfo` と `pdftoppm` を用意し、3行目に `--pdf ../forum-demo/forum-demo.pdf --render-assets` を加えます。
 
 ## 2. 演題を探してメモを残す
 
@@ -28,9 +29,12 @@ python -m conference_navigator build --data ../forum-demo/bundle.json --output .
 3. 「要旨PDF p.4」を押し、「同じフォルダのPDFを開く」を選んで原本と見比べます。O-02はPDFの4ページ目、冊子の03ページです。ビューアが表紙を開いた場合は4ページ目へ移動します。
 4. 検索をリセットして、分類ラベルを「メモあり」にします。O-02をもう一度開き、保存した本文が読めれば完了です。
 
-## 3. 聴講予定を作って持ち出す
+## 3. シンポジウムとポスターを選ぶ
 
-「演題検索・メモ」で絞り込みをリセットし、**P-05** を開きます。「✓ 聴講予定」を押し、「聴講予定」で日付を6月13日または全日程にすると、登録したポスターを確認できます。「立ち寄りたい」「しっかり聴きたい」も記録できます。
+1. 「シンポジウム比較」で **6月12日 10:40開始** のA・B会場を見比べます。「推薦理由の観点」を切り替えると、同じ演題の理由を別の観点から読めます。
+2. A会場の「シンポジウム内の全演題を聴講予定に登録」を押します。「聴講予定」または「この枠の全演題を見る」から、**S-01** と **S-02** の両方に予定が入ったことを確認します。
+3. 「ポスター巡回・評価」の「表示」で「総合ランキング」を開きます。**P-05** の点数と推薦理由を読み、「要旨・メモを開く」から「立ち寄りたい」や「✓ 聴講予定」を付けられます。
+4. 「表示」を「巡回予定」に切り替え、**6月13日** を選びます。時刻付きの訪問順と、「差し替え候補」を確認できます。
 
 メモや予定はブラウザに保存されます。別の端末へ移すときは「保存・受け渡し」でJSONを書き出し、移行先で同じ学会のHTMLを開いてJSONを取り込んでください。
 
@@ -46,7 +50,7 @@ AIからプレビューを受け取ったら、検索、ラベル、メモを1�
 
 使いにくさや欲しい機能は、操作した場面と希望をそのままAIに伝えます。例えば、次のように続けて依頼できます。
 
-> シンポジウムを選ぶとき、各枠の開始時刻と推薦理由を一覧で比べたいです。今の画面を確認して、改善案を実装し、HTMLを作り直して試せるようにしてください。
+> シンポジウム比較を試したら、会場名と開始時刻をもっと見つけやすくしたいと思いました。今の画面を確認し、表示を調整したHTMLで試せるようにしてください。
 
 > このテーマに関心があります：［自分の関心を書く］。関連演題の推薦理由を確認したいです。まず候補を見せてください。私の返答前に候補や予定を確定しないでください。
 

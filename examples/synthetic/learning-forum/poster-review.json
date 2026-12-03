@@ -1,0 +1,162 @@
+{
+  "dataClass": "synthetic",
+  "conferenceId": "learning-attention-demo",
+  "summary": "架空の「学習中の注意の中断と再開」への関心をもとにした評価・巡回の例です。",
+  "rows": [
+    {
+      "presentationId": "P-01",
+      "scores": [
+        21,
+        16,
+        12,
+        10,
+        6
+      ],
+      "reason": "読み落としを教材の余白から検討しており、注意の配分との違いを聞ける。"
+    },
+    {
+      "presentationId": "P-02",
+      "scores": [
+        18,
+        17,
+        13,
+        10,
+        7
+      ],
+      "reason": "自己説明を具体例の有無に分けた見方が、学習後の理解を比べる参考になる。"
+    },
+    {
+      "presentationId": "P-03",
+      "scores": [
+        28,
+        20,
+        16,
+        13,
+        7
+      ],
+      "reason": "休憩直後と後半を分けており、中断からの再開と効果の持続を比較できる。"
+    },
+    {
+      "presentationId": "P-04",
+      "scores": [
+        17,
+        15,
+        11,
+        10,
+        7
+      ],
+      "reason": "記録の方法を比べる視点は参考になるが、入力速度の影響には追加の検討が必要。"
+    },
+    {
+      "presentationId": "P-05",
+      "scores": [
+        30,
+        23,
+        18,
+        14,
+        8
+      ],
+      "reason": "通知の出し方と作業に戻るまでの時間を直接比較できる。",
+      "question": "How would you separate batching from notification frequency?",
+      "questionJa": "まとめ方の効果と通知回数の効果は、どう切り分けられますか？"
+    },
+    {
+      "presentationId": "P-06",
+      "scores": [
+        21,
+        19,
+        13,
+        10,
+        8
+      ],
+      "reason": "図と本文を結ぶ色の手がかりを探索時間で評価している。"
+    },
+    {
+      "presentationId": "P-07",
+      "scores": [
+        24,
+        19,
+        14,
+        11,
+        6
+      ],
+      "reason": "見出しの形式が読む箇所を変えるため、読み直しの測り方を比較できる。"
+    },
+    {
+      "presentationId": "P-08",
+      "scores": [
+        20,
+        15,
+        14,
+        12,
+        7
+      ],
+      "reason": "翌日の振り返りに残る疑問を分析しており、メモの設計に応用できる。"
+    }
+  ],
+  "rankings": [
+    {
+      "label": "総合ランキング",
+      "ids": [
+        "P-05",
+        "P-03",
+        "P-07",
+        "P-06",
+        "P-08",
+        "P-01",
+        "P-02",
+        "P-04"
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "sessionId": "poster-12",
+      "priorityIds": [
+        "P-03",
+        "P-02"
+      ],
+      "alternativeIds": [
+        "P-01",
+        "P-04"
+      ],
+      "reserveMinutes": 5,
+      "visits": [
+        {
+          "presentationId": "P-03",
+          "start": "10:01",
+          "end": "10:09"
+        },
+        {
+          "presentationId": "P-02",
+          "start": "10:10",
+          "end": "10:20"
+        }
+      ]
+    },
+    {
+      "sessionId": "poster-13",
+      "priorityIds": [
+        "P-05",
+        "P-07"
+      ],
+      "alternativeIds": [
+        "P-06",
+        "P-08"
+      ],
+      "reserveMinutes": 5,
+      "visits": [
+        {
+          "presentationId": "P-05",
+          "start": "10:42",
+          "end": "10:53"
+        },
+        {
+          "presentationId": "P-07",
+          "start": "10:55",
+          "end": "11:10"
+        }
+      ]
+    }
+  ]
+}

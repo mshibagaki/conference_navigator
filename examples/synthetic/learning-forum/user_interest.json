@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "conferenceId": "learning-attention-demo",
+  "conferenceDigest": "77162ad97f7d741c3cdc707bd2ff5f4826af518667b6f6a3905d94d55d35c864",
+  "kind": "interest",
+  "confirmed": false,
+  "confirmationNote": "操作デモ用の架空の関心設定。",
+  "profile": "学習中の注意の中断と、課題への再開を助ける教材や手がかりに関心がある。",
+  "goals": [
+    "通知と中断からの再開に関係する演題を見比べる"
+  ],
+  "keywords": [
+    "注意",
+    "中断",
+    "再開",
+    "教材"
+  ],
+  "mustAttend": []
+}

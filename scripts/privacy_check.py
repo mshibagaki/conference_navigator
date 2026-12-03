@@ -27,7 +27,7 @@ def scan(path, raw, deny=()):
     issues = []
     # The reviewed teaching booklet is the only public binary. Reject a replacement even at the same path.
     if path == 'examples/synthetic/learning-forum/forum-demo.pdf':
-        if hashlib.sha256(raw).hexdigest() == '25d1a3f691b9031d70f229092f1bcc8606fc247622df7c03f2c9f08ec4efc8d7':
+        if hashlib.sha256(raw).hexdigest() == 'e36691c81432be0a83f972777053791d5227c09a830a699e1a6d72160ece1876':
             return []
         return ['unreviewed demo PDF']
     p = Path(path)
@@ -54,7 +54,7 @@ def scan(path, raw, deny=()):
                 # Keep the printed titles intact for the source-matching tutorial.
                 reviewed_catalog = (path == 'examples/synthetic/learning-forum/official.json'
                                     and hashlib.sha256(text.replace('\r\n', '\n').encode()).hexdigest()
-                                    == '1fdaf7886412d27832b555a191c57a85bc497777ec2cb458f014edcb819021b6')
+                                    == 'f4826b14a812028da5e2aafcfc89654da54a675a6561de155dab6047df32c484')
                 if not reviewed_catalog:
                     for t in data.get('talks', []):
                         if '架空' not in t.get('title', ''):
