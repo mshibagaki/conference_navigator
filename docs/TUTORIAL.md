@@ -12,6 +12,8 @@
 
 コマンドで直接作る場合は、READMEがあるフォルダーでターミナルを開き、Python 3.11以上で次の3行を順に実行します。Windowsで `python` が見つからなければ `py -3` に置き換えます。
 
+Windowsなどでタイムゾーンデータがない場合は、先に `python -m pip install tzdata` を実行します。`py -3` を使う場合は `py -3 -m pip install tzdata` です。タイムゾーンデータが見つからないというエラーが出たら、導入後に同じコマンドを実行し直してください。
+
 ```sh
 python -m conference_navigator compose --conference examples/synthetic/learning-forum/official.json --interest examples/synthetic/learning-forum/user_interest.json --recommendations examples/synthetic/learning-forum/recommendations.json --preview --output ../forum-demo/bundle.json
 python -c "from shutil import copyfile; copyfile('examples/synthetic/learning-forum/poster-review.json', '../forum-demo/poster-review.json'); copyfile('examples/synthetic/learning-forum/forum-demo.pdf', '../forum-demo/forum-demo.pdf')"

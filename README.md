@@ -24,7 +24,9 @@
 
 ## コマンドで作る場合（5段階の確認後）
 
-Python 3.11以上、Node.js 20以上。PDFの抽出・画像化にはPopplerの `pdfinfo`、`pdftotext`、`pdftoppm` が必要です。アプリ自体には外部ライブラリ・通信・インストール作業はありません。
+アプリの生成には Python 3.11以上と IANA タイムゾーンデータが必要です。Windowsなど、Pythonからタイムゾーンデータを参照できない環境では、生成に使うPythonで `python -m pip install tzdata` を実行してください。`py -3` を使う場合は `py -3 -m pip install tzdata` です。[Pythonのタイムゾーンデータの説明](https://docs.python.org/ja/3.11/library/zoneinfo.html#data-sources)
+
+PDFの抽出・画像化には Poppler の `pdfinfo`、`pdftotext`、`pdftoppm` が必要です。リポジトリのテストには Node.js 20以上を使います。生成したHTMLはそのままブラウザで開け、オフラインで利用できます。
 
 ```sh
 # リポジトリのルートで実行。作業先は必ずリポジトリ外にします。
@@ -101,7 +103,11 @@ python scripts/privacy_check.py --staged --denylist /path/outside/repo/private-p
 
 ## ライセンス
 
-共通コード・文書・架空のサンプルは [MIT License](LICENSE) です。学会の要旨集・演題・著者などの実資料や、個人用に生成したHTML・メモ・JSONはこのリポジトリに含まれず、ライセンスの対象外です。実資料の利用・再配布は、各学会の規定に従ってください。
+共通コード・文書・架空サンプルの自作部分（デモ要旨集PDFの本文と図表を含む）は [MIT License](LICENSE) です。
+
+デモ要旨集PDFには Windows 版 BIZ UDGothic（© 2017 Morisawa Inc.）を閲覧・印刷用に埋め込んでいます。埋め込みフォントにはフォント提供元の利用条件が適用されます。[BIZ UDGothic の情報](https://learn.microsoft.com/ja-jp/typography/font-list/biz-udgothic) · [Windowsフォントの埋め込みと再配布](https://learn.microsoft.com/en-us/typography/fonts/font-faq#document-embedding)
+
+実際の学会資料や個人用に生成したHTML・メモ・JSONは、このリポジトリの配布対象外です。実際の学会資料の利用・再配布は、各学会の規定に従ってください。
 
 ## 自動化と対話の境界
 

@@ -32,7 +32,14 @@ def validate(data, *, allow_unverified=False):
     require(isinstance(conf.get('name'), str) and bool(conf['name'].strip()), 'conference.name is required')
     try:
         ZoneInfo(conf.get('timezone', ''))
-    except (ZoneInfoNotFoundError, ValueError, TypeError):
+    except ZoneInfoNotFoundError:
+        try:
+            ZoneInfo('Etc/UTC')
+        except ZoneInfoNotFoundError:
+            errors.append('IANA timezone data is unavailable. Install it with python -m pip install tzdata')
+        else:
+            errors.append('conference.timezone must be an IANA timezone')
+    except (ValueError, TypeError):
         errors.append('conference.timezone must be an IANA timezone')
     dates = conf.get('dates', [])
     require(isinstance(dates, list) and bool(dates), 'conference.dates is required')
