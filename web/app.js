@@ -66,7 +66,7 @@
   const hasTypes=POSTERS.size>0&&DATA.talks.some(t=>ptypeOf(t)==='oral');
   const TOPICS=(ANALYSIS.topicMap?.topics||[]).filter(x=>x&&x.id&&Array.isArray(x.presentationIds)),topicById=new Map(TOPICS.map(x=>[x.id,x]));
   const catalogPreview=ANALYSIS.preview && !ANALYSIS.interest && !ANALYSIS.recommendations && !ANALYSIS.schedule;
-  let topicId='',view=catalogPreview?'talks':'dashboard',prepScope='oral',prepDay='all',prepUnread=false,day=catalogPreview?'all':CONF.dates[0],catalogDay='all',ptype='all',order='time',bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
+  let topicId='',view=catalogPreview?'talks':'dashboard',prepScope='oral',prepDay='all',prepUnread=false,day='all',catalogDay='all',ptype='all',order='time',bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
   let noteCache=null;
   function allNotes(){return noteCache||(noteCache=C.liveNotes(engine.state))}
   let drafts={};try{drafts=JSON.parse(localStorage.getItem(DRAFT)||'{}')||{}}catch(e){}
@@ -667,7 +667,11 @@
     const requested=rows.find(t=>t.id===forcedId);
     if(requested&&!shown.includes(requested)){shown.push(requested);shown.sort(sorter)}
     $('#filterSummary').textContent=(topicObj?'トピック：'+(topicObj.label||topicObj.id)+' · ':'')+(session?'この枠の全演題 · ':'')+(query?'検索結果 ':'該当 ')+(blocks.length?blocks.length+'枠・演題 ':'')+matchCount+'件'+(session?'（枠の絞り込み中）':'')+' · '+({time:'時間順',id:'演題番号順',priority:'優先度順（S→C、同順位は時間順）','poster-slot':'ポスター枠内の優先順'})[order];
-    let html=ANALYSIS.preview?'<div class="warning">プレビュー：関心・候補・予定の確認が完了していません。予定は未確定です。</div>':'';html+=session?button('clear-session','枠の絞り込みを解除'):'';html+=topicObj?button('clear-topic','トピックの絞り込みを解除'):'';if(blocks.length)html+='<section><h2>枠全体の聴講予定</h2>'+blocks.map(symposiumPlanHTML).join('')+'</section>';if(view==='schedule')html+=myPlanHTML()+(ptype!=='oral'?posterRouteHTML():'');if(view==='schedule'&&planItems.length)html+='<details><summary>AIの聴講予定案（自分の聴講予定とは別）</summary>'+planItems.map(p=>{const talk=talkMap.get(p.presentationId);return '<div>'+esc(p.kind==='talk'?(talk?.date+' '+(p.start||talk?.start)+'–'+(p.end||talk?.end)+' '+(talk?.title||p.presentationId)):(p.date+' '+p.start+'–'+p.end+' '+(p.title||'固定予定')))+'</div>'}).join('')+button('adopt-plan','この案を聴講予定に追加')+'</details>';
+    let html=ANALYSIS.preview?'<div class="warning">プレビュー：関心・候補・予定の確認が完了していません。予定は未確定です。</div>':'';
+    if(view==='schedule'&&day!=='all'&&DATA.talks.some(t=>t.date!==day&&flag('planned',t.id))){
+      html+='<div class="card"><p>ほかの日にも聴講予定があります。</p>'+button('schedule-all-dates','全日程の聴講予定を見る')+'</div>';
+    }
+    html+=session?button('clear-session','枠の絞り込みを解除'):'';html+=topicObj?button('clear-topic','トピックの絞り込みを解除'):'';if(blocks.length)html+='<section><h2>枠全体の聴講予定</h2>'+blocks.map(symposiumPlanHTML).join('')+'</section>';if(view==='schedule')html+=myPlanHTML()+(ptype!=='oral'?posterRouteHTML():'');if(view==='schedule'&&planItems.length)html+='<details><summary>AIの聴講予定案（自分の聴講予定とは別）</summary>'+planItems.map(p=>{const talk=talkMap.get(p.presentationId);return '<div>'+esc(p.kind==='talk'?(talk?.date+' '+(p.start||talk?.start)+'–'+(p.end||talk?.end)+' '+(talk?.title||p.presentationId)):(p.date+' '+p.start+'–'+p.end+' '+(p.title||'固定予定')))+'</div>'}).join('')+button('adopt-plan','この案を聴講予定に追加')+'</details>';
     if(view==='schedule'&&ptype!=='oral')html+=reviewRows.size?'<div class="actions"><button data-view="poster-review">ポスター巡回・評価を開く</button></div>':posterPlanHTML();
     if(view==='schedule'&&!matchCount){
       if(!DATA.talks.some(t=>flag('planned',t.id))){
@@ -890,6 +894,8 @@
       if(a==='clear-search')$('#search').focus();
     }else if(a==='search-all-dates'&&view==='talks'){
       filterByDay('all');render();$('#search').focus();
+    }else if(a==='schedule-all-dates'&&view==='schedule'){
+      day='all';render();$('#date').focus();
     }else if(a==='guide'){
       showDialog('使い方ガイド',
         '<ol class="guide-steps">'

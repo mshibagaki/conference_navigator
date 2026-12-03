@@ -68,9 +68,12 @@ test('phone width: first visit finds a day-two talk, adds it to the plan and kee
   await talk.getByRole('button',{name:'聴講予定に追加',exact:true}).click();
   await talk.getByRole('button',{name:'✓ 聴講予定に追加済み（解除）'}).waitFor();
   await view(p,'schedule');
-  assert.equal(await date.inputValue(),'2099-06-01');
+  assert.equal(await date.inputValue(),'all');
+  await talk.waitFor();
+  await date.selectOption('2099-06-01');
   await p.getByText('現在の絞り込み（2099-06-01）に合う聴講予定の演題はありません。').waitFor();
-  await p.getByRole('button',{name:'絞り込みを解除',exact:true}).click();
+  await p.getByRole('button',{name:'全日程の聴講予定を見る',exact:true}).click();
+  assert.equal(await search.inputValue(),'応用への展開');
   await talk.getByRole('button',{name:'メモ・分類を開く'}).click();
   const note='どの条件で応用範囲を比較しましたか？';
   await talk.locator('form[data-form="new-note"] textarea').fill('【疑問】\n'+note);
@@ -144,6 +147,7 @@ test('phone width: own event, overlap warning and printable sheet; related talks
   const own=p.locator('details.my-plan');
   assert.equal(await own.getAttribute('open'),null);
   await own.locator('summary').click();await action(p,'add-event').click();await p.locator('#dialog input[name="title"]').fill('Lab meeting');
+  await p.locator('#dialog select[name="date"]').selectOption('2099-06-01');
   await p.locator('#dialog input[name="start"]').fill('09:10');await p.locator('#dialog input[name="end"]').fill('09:30');await p.locator('#dialog button.primary').click();
   assert.ok(await p.getByText('聴講予定と重複：T001',{exact:false}).first().isVisible());await x.shot('06-own-event');
   await action(p,'plan-sheet').click();assert.ok(await p.locator('table.sheet').first().isVisible());assert.ok((await p.locator('table.sheet').first().innerText()).includes('Lab meeting'));await x.shot('07-sheet');

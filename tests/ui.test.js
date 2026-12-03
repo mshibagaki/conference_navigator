@@ -169,7 +169,7 @@ test('catalogue starts on all days, retains a selected day on reload and can bro
   assert.equal(y.el('#search').value,'応用への展開');
   assert.match(y.el('#content').innerHTML,/data-talk="T006"/);
   await y.view('schedule');
-  assert.match(y.el('#date').innerHTML,/<option value="2099-06-01" selected>/);
+  assert.match(y.el('#date').innerHTML,/<option value="all" selected>/);
   assert.match(y.el('#content').innerHTML,/演題を探して予定に追加/);
 });
 
@@ -181,10 +181,53 @@ test('attendance list explains its filters when a registered talk is on another 
   await x.click('flag','T006',{kind:'planned'});
   assert.match(x.el('#content').innerHTML,/aria-pressed="true">✓ 聴講予定に追加済み（解除）/);
   await x.view('schedule');
+  assert.match(x.el('#date').innerHTML,/<option value="all" selected>/);
+  assert.match(x.el('#content').innerHTML,/data-talk="T006"/);
+  x.change('date','2099-06-01');
   assert.match(x.el('#content').innerHTML,/現在の絞り込み（2099-06-01）/);
   assert.doesNotMatch(x.el('#content').innerHTML,/演題を探して予定に追加/);
   await x.click('reset-filters');
   assert.match(x.el('#content').innerHTML,/data-talk="T006"/);
+});
+
+test('a chosen plan date survives navigation and reload; showing other days preserves the remaining filters and saved data',async()=>{
+  const data=structuredClone(fixture);
+  for(const talk of data.talks.filter(t=>['T001','T004','T006'].includes(t.id))){
+    talk.presentationType=talk.id==='T004'?'poster':'oral';
+    talk.keywords=['共通キーワード'];
+  }
+  const x=boot(null,{data});
+  for(const id of ['T001','T004','T006'])await x.click('flag',id,{kind:'planned'});
+  x.submit('new-note',{text:'【疑問】\n架空の質問'},'T006');
+  await x.view('schedule');
+  x.change('date','2099-06-01');
+  await x.view('talks');
+  assert.match(x.el('#date').innerHTML,/<option value="all" selected>/);
+  x.change('date','2099-06-02');
+  await x.view('schedule');
+  assert.match(x.el('#date').innerHTML,/<option value="2099-06-01" selected>/);
+
+  const y=boot(null,{data,storage:x.storage}),html=()=>y.el('#content').innerHTML;
+  assert.match(y.el('#date').innerHTML,/<option value="2099-06-01" selected>/);
+  y.change('ptype','oral');
+  y.context.setTimeout=fn=>fn();
+  const search=y.el('#search');
+  search.value='共通キーワード';
+  for(const handle of y.handlers.input)handle({target:search});
+  assert.match(html(),/ほかの日にも聴講予定があります/);
+  assert.match(html(),/data-talk="T001"/);
+  assert.doesNotMatch(html(),/data-talk="T006"/);
+
+  const saved=y.state();
+  await y.click('schedule-all-dates');
+  assert.match(y.el('#date').innerHTML,/<option value="all" selected>/);
+  assert.equal(search.value,'共通キーワード');
+  assert.equal(y.el('#ptype').value,'oral');
+  assert.match(html(),/data-talk="T006"/);
+  assert.doesNotMatch(html(),/data-talk="T004"|ほかの日にも聴講予定があります/);
+  assert.deepEqual(y.state(),saved);
+  await y.view('talks');
+  assert.match(y.el('#date').innerHTML,/<option value="2099-06-02" selected>/);
 });
 test('poster ranking is an AI proposal; posters in one session do not clash and type filter narrows the plan',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));
@@ -328,7 +371,7 @@ test('reload returns to the same screen, filters and collapsed talk; invalid sav
   assert.ok(y.el('#content').innerHTML.includes('data-talk="T004"'));
   assert.ok(!y.el('#content').innerHTML.includes('data-form="new-note" data-id="T004"'));assert.equal(Object.keys(y.state().operations).length,0);
   const z=boot(null,{storage:{'cn.ui.synthetic-demo':JSON.stringify({view:'bogus',day:'1999-01-01',order:'x',open:'NOPE',session:'S-C'})}});
-  assert.ok(z.el('#date').innerHTML.includes('value="2099-06-01" selected'));assert.equal(z.el('#sort').value,'time');assert.ok(!z.el('#content').innerHTML.includes('data-form="new-note"'));
+  assert.ok(z.el('#date').innerHTML.includes('value="all" selected'));assert.equal(z.el('#sort').value,'time');assert.ok(!z.el('#content').innerHTML.includes('data-form="new-note"'));
 });
 test('unverified sources show a quiet mark with review notes instead of a per-card warning',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));
