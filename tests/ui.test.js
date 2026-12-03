@@ -134,17 +134,57 @@ test('networking escapes text and starts a draft without fabricating a saved con
   await x.click('contact-note','synthetic-person');assert.ok(x.el('#content').innerHTML.includes('Synthetic &lt;Person&gt;さんとの会話'));assert.equal(Object.keys(x.state().operations).length,0);
 });
 test('all-dates filter spans every day; free memos default to no date',async()=>{
-  const x=boot();await x.view('talks');assert.ok(!x.el('#content').innerHTML.includes('data-talk="T006"'));
-  x.change('date','all');let html=x.el('#content').innerHTML;
+  const x=boot();await x.view('talks');let html=x.el('#content').innerHTML;
   assert.ok(html.includes('data-talk="T001"')&&html.includes('data-talk="T006"'));assert.ok(html.includes('day-heading'));
   assert.ok(x.el('#date').innerHTML.includes('value="all" selected'));assert.ok(x.el('#session').innerHTML.includes('S-C'));
-  await x.click('flag','T003',{kind:'planned'});await x.click('flag','T006',{kind:'planned'});await x.view('schedule');html=x.el('#content').innerHTML;
+  await x.click('flag','T003',{kind:'planned'});await x.click('flag','T006',{kind:'planned'});await x.view('schedule');x.change('date','all');html=x.el('#content').innerHTML;
   assert.ok(html.includes('data-talk="T003"')&&html.includes('data-talk="T006"'));assert.ok(!html.includes('会場移動'));
   await x.view('free');assert.ok(x.el('#content').innerHTML.includes('<option value="">選択なし</option>'));assert.ok(!x.el('#content').innerHTML.includes('<option selected>'));
   x.submit('free',{title:'Synthetic',date:'2099-06-02',tag:'',text:'Synthetic memo'});
   assert.equal(Object.values(x.state().operations)[0].date,'2099-06-02');
   x.submit('free',{title:'Undated',date:'',text:'No date memo'});const undated=Object.values(x.state().operations).find(o=>o.title==='Undated');
   assert.equal(undated.date,'');assert.ok(x.el('#content').innerHTML.includes('日付なし'));
+});
+
+test('catalogue starts on all days, retains a selected day on reload and can broaden the search without clearing the keyword',async()=>{
+  const search=(app,text)=>{
+    app.context.setTimeout=fn=>fn();
+    const field=app.el('#search');
+    field.value=text;
+    for(const handle of app.handlers.input)handle({target:field});
+  };
+  const x=boot(),html=()=>x.el('#content').innerHTML;
+  assert.match(html(),/次の聴講予定[\s\S]*演題を探して予定に追加/);
+  await x.click('catalog-search');
+  search(x,'応用への展開');
+  assert.match(html(),/data-talk="T006"/);
+  x.change('date','2099-06-01');
+  assert.match(html(),/2099-06-01 に条件に合う演題はありません/);
+  assert.doesNotMatch(html(),/data-talk="T006"/);
+  const y=boot(null,{storage:x.storage});
+  search(y,'応用への展開');
+  assert.match(y.el('#date').innerHTML,/<option value="2099-06-01" selected>/);
+  assert.doesNotMatch(y.el('#content').innerHTML,/data-talk="T006"/);
+  await y.click('search-all-dates');
+  assert.equal(y.el('#search').value,'応用への展開');
+  assert.match(y.el('#content').innerHTML,/data-talk="T006"/);
+  await y.view('schedule');
+  assert.match(y.el('#date').innerHTML,/<option value="2099-06-01" selected>/);
+  assert.match(y.el('#content').innerHTML,/演題を探して予定に追加/);
+});
+
+test('attendance list explains its filters when a registered talk is on another day',async()=>{
+  const x=boot();
+  await x.view('talks');
+  await x.click('open','T006');
+  assert.match(x.el('#content').innerHTML,/aria-pressed="false">聴講予定に追加/);
+  await x.click('flag','T006',{kind:'planned'});
+  assert.match(x.el('#content').innerHTML,/aria-pressed="true">✓ 聴講予定に追加済み（解除）/);
+  await x.view('schedule');
+  assert.match(x.el('#content').innerHTML,/現在の絞り込み（2099-06-01）/);
+  assert.doesNotMatch(x.el('#content').innerHTML,/演題を探して予定に追加/);
+  await x.click('reset-filters');
+  assert.match(x.el('#content').innerHTML,/data-talk="T006"/);
 });
 test('poster ranking is an AI proposal; posters in one session do not clash and type filter narrows the plan',async()=>{
   const data=JSON.parse(JSON.stringify(fixture));

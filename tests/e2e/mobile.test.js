@@ -47,6 +47,43 @@ const action=(page,name,id)=>page.locator('[data-action="'+name+'"]'+(id?'[data-
 const openTalk=(page,id)=>page.locator('button.open-talk[data-id="'+id+'"]').first();
 const flag=(page,id,kind)=>page.locator('[data-action="flag"][data-id="'+id+'"][data-kind="'+kind+'"]').first();
 
+test('phone width: first visit finds a day-two talk, adds it to the plan and keeps a question after reload',async t=>{
+  const x=await phone(t);if(!x)return;
+  const p=x.page,search=p.getByRole('searchbox',{name:'キーワード'}),date=p.locator('#date');
+  const talk=p.locator('[data-talk="T006"]');
+  const addFromDashboard=p.locator('#content article').filter({has:p.getByRole('heading',{name:'次の聴講予定'})});
+  await addFromDashboard.getByRole('button',{name:'演題を探して予定に追加'}).click();
+  assert.equal(await date.inputValue(),'all');
+  await search.fill('応用への展開');
+  await talk.waitFor();
+  await date.selectOption('2099-06-01');
+  await p.getByText('2099-06-01 に条件に合う演題はありません。').waitFor();
+  await p.reload();
+  assert.equal(await date.inputValue(),'2099-06-01');
+  await search.fill('応用への展開');
+  await p.getByRole('button',{name:'全日程で検索'}).click();
+  assert.equal(await search.inputValue(),'応用への展開');
+  assert.equal(await date.inputValue(),'all');
+  await talk.getByRole('button',{name:'メモ・分類を開く'}).click();
+  await talk.getByRole('button',{name:'聴講予定に追加',exact:true}).click();
+  await talk.getByRole('button',{name:'✓ 聴講予定に追加済み（解除）'}).waitFor();
+  await view(p,'schedule');
+  assert.equal(await date.inputValue(),'2099-06-01');
+  await p.getByText('現在の絞り込み（2099-06-01）に合う聴講予定の演題はありません。').waitFor();
+  await p.getByRole('button',{name:'絞り込みを解除',exact:true}).click();
+  await talk.getByRole('button',{name:'メモ・分類を開く'}).click();
+  const note='どの条件で応用範囲を比較しましたか？';
+  await talk.locator('form[data-form="new-note"] textarea').fill('【疑問】\n'+note);
+  await talk.getByRole('button',{name:'メモを追加',exact:true}).click();
+  await talk.getByText(note,{exact:true}).waitFor();
+  await p.reload();
+  await talk.getByRole('button',{name:'メモ・分類を開く'}).click();
+  await talk.getByText(note,{exact:true}).waitFor();
+  assert.equal(await flag(p,'T006','planned').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(x.errors,[]);
+  await x.context.close();
+});
+
 test('phone width: dashboard renders without page errors or horizontal overflow; build time is shown',async t=>{
   const x=await phone(t);if(!x)return;
   assert.match(await x.page.locator('#subtitle').textContent(),/生成 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);

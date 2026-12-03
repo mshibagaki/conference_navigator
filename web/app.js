@@ -66,7 +66,7 @@
   const hasTypes=POSTERS.size>0&&DATA.talks.some(t=>ptypeOf(t)==='oral');
   const TOPICS=(ANALYSIS.topicMap?.topics||[]).filter(x=>x&&x.id&&Array.isArray(x.presentationIds)),topicById=new Map(TOPICS.map(x=>[x.id,x]));
   const catalogPreview=ANALYSIS.preview && !ANALYSIS.interest && !ANALYSIS.recommendations && !ANALYSIS.schedule;
-  let topicId='',view=catalogPreview?'talks':'dashboard',prepScope='oral',prepDay='all',prepUnread=false,day=catalogPreview?'all':CONF.dates[0],ptype='all',order='time',bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
+  let topicId='',view=catalogPreview?'talks':'dashboard',prepScope='oral',prepDay='all',prepUnread=false,day=catalogPreview?'all':CONF.dates[0],catalogDay='all',ptype='all',order='time',bookmark='all',session='',query='',openId='',forcedId='',limit=60,editing=null,pdfURL='',toastTimer,searchTimer;
   let noteCache=null;
   function allNotes(){return noteCache||(noteCache=C.liveNotes(engine.state))}
   let drafts={};try{drafts=JSON.parse(localStorage.getItem(DRAFT)||'{}')||{}}catch(e){}
@@ -95,8 +95,13 @@
   function localSave(){noteCache=null;pickCache=null;try{localStorage.setItem(KEY,JSON.stringify(engine.state));storageError=''}catch(e){storageError='端末内保存に失敗。JSONを書き出してください'}dirty=true;scheduleSave();status();if(booted&&!persistAsked)requestPersist()}
   function saveDrafts(){try{localStorage.setItem(DRAFT,JSON.stringify(drafts))}catch(e){toast('入力途中を保存できません。本文をコピーして退避してください')}}
   function update(k,id,v){engine.set(k,id,v);localSave()}
-  // day may be 'all'.
-  function onDay(t){return day==='all'||t.date===day}
+  // Searching the catalogue must not change the day selected for the attendance plan.
+  function visibleDay(){return view==='talks'?catalogDay:day}
+  function onDay(t){const date=visibleDay();return date==='all'||t.date===date}
+  function filterByDay(date){
+    if(view==='talks')catalogDay=date;else day=date;
+    session='';openId='';forcedId='';limit=60;
+  }
   function now(){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:CONF.timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {date:parts.year+'-'+parts.month+'-'+parts.day,time:parts.hour+':'+parts.minute,minute:Number(parts.hour)*60+Number(parts.minute)}}
   function start(t){return get('start',t.id,t.start)}
   function end(t){return get('end',t.id,t.end||'')}
@@ -257,7 +262,11 @@
     const planned=flag('planned',t.id);
     return kind==='all'||kind==='poster-quick'&&posterVisit(t.id)==='quick'||kind==='poster-deep'&&posterVisit(t.id)==='deep'||kind==='recommended'&&recommendation(t)?.recommended||kind==='attention'&&flag('attention',t.id)||kind==='planned'&&planned||kind==='either'&&(planned||flag('attention',t.id))||kind==='done'&&flag('done',t.id)||kind==='missed'&&flag('missed',t.id)||kind==='notes'&&noteList(t.id).length>0||kind==='picks'&&!!picksFor(t.id)}
   function button(action,label,id='',extra=''){return '<button data-action="'+action+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>'}
-  function flags(t){return '<div class="actions">'+['attention','planned','done','missed'].map(k=>button('flag',({attention:'★ 注目',planned:'✓ 聴講予定',done:'聴講済み',missed:'見送り'})[k],t.id,'data-kind="'+k+'" aria-pressed="'+!!flag(k,t.id)+'"')).join('')+'</div>'+posterVisitControls(t.id)}
+  function flags(t){
+    const labels={attention:'★ 注目',planned:flag('planned',t.id)?'✓ 聴講予定に追加済み（解除）':'聴講予定に追加',done:'聴講済み',missed:'見送り'};
+    return '<div class="actions">'+Object.entries(labels).map(([kind,label])=>button('flag',label,t.id,'data-kind="'+kind+'" aria-pressed="'+!!flag(kind,t.id)+'"')).join('')+'</div>'+posterVisitControls(t.id);
+  }
+  function findTalkForPlan(){return button('catalog-search','演題を探して予定に追加','','class="primary"')}
   function pdfLink(page,label){return page?'<a href="#" data-action="pdf" data-page="'+Number(page)+'">'+esc(label||'PDF p.'+page)+'</a>':''}
   function showDialog(title,html){$('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=html;if(!$('#dialog').open)$('#dialog').showModal();growAll()}
   function grow(el){if(el?.tagName==='TEXTAREA'){el.style.height='auto';el.style.height=Math.max(el.scrollHeight,170)+'px'}}
@@ -267,7 +276,7 @@
   // Remember where the viewer was (per device, not synced) so a reload returns to the same screen.
   // Kept in the URL hash, which survives a reload even where storage does not, and in localStorage.
   const UI_KEY='cn.ui.'+CONF.id,VIEWS=['symposia','dashboard','prepare','networking','talks','schedule','topics','free','ai','settings','sync','poster-review'];let scrollTimer;
-  function uiState(){return {view,comparisonDate,reasonAxis,day,ptype,order,bookmark,session,topic:topicId,prepScope,prepDay,prepUnread:prepUnread?'1':'',open:openId,
+  function uiState(){return {view,comparisonDate,reasonAxis,day,catalogDay,ptype,order,bookmark,session,topic:topicId,prepScope,prepDay,prepUnread:prepUnread?'1':'',open:openId,
     ...(view==='poster-review'?{reviewScope,reviewDate,reviewId}:{})}}
   let lastUI='';
   function saveUI(){const s=uiState(),snap=JSON.stringify({...s,scrollY:Math.round(window.scrollY||0)});if(snap===lastUI)return;lastUI=snap;try{localStorage.setItem(UI_KEY,snap)}catch(e){}
@@ -282,11 +291,14 @@
     if(s.reviewScope==='all'||posterReview?.rankings.some((_,i)=>s.reviewScope==='rank-'+i))reviewScope=s.reviewScope;
     if(reviewDates.includes(s.reviewDate))reviewDate=s.reviewDate;
     if(topicById.has(s.topic))topicId=s.topic;
-    if(s.day==='all'||CONF.dates.includes(s.day))day=s.day;
+    const validDay=date=>date==='all'||CONF.dates.includes(date);
+    if(validDay(s.day))day=s.day;
+    if(validDay(s.catalogDay))catalogDay=s.catalogDay;
+    else if(view==='talks'&&validDay(s.day))catalogDay=s.day;
     if(one(s.ptype,['all','oral','poster']) || (s.ptype==='lunch' && hasLunch))ptype=s.ptype;
     if(one(s.order,['time','id','priority','poster-slot'])&&(s.order!=='poster-slot'||ptype==='poster'))order=s.order;
     if(one(s.bookmark,['all','recommended','attention','planned','either','done','missed','notes','picks','poster-quick','poster-deep']))bookmark=s.bookmark;
-    if(sessionMap.has(s.session)&&(day==='all'||sessionMap.get(s.session).date===day))session=s.session;
+    if(sessionMap.has(s.session)&&onDay(sessionMap.get(s.session)))session=s.session;
     if(one(s.prepScope,['oral','poster','deep','all']))prepScope=s.prepScope;
     if(s.prepDay==='all'||CONF.dates.includes(s.prepDay))prepDay=s.prepDay;
     prepUnread=s.prepUnread==='1'||s.prepUnread===true;
@@ -441,6 +453,7 @@
     $('#content').innerHTML='<section class="prep-intro"><div class="eyebrow">TOPICS</div><h2>トピック別の俯瞰</h2><p class="meta">AIが演題を分類したトピックです。自分の注目・聴講予定がどこに集まっているか、手薄なところはどこかを確認できます。</p></section>'
       +TOPICS.map(x=>{const ts=x.presentationIds.map(id=>talkMap.get(id)).filter(Boolean),c=k=>ts.filter(t=>flag(k,t.id)).length;return '<article class="card topic-card" data-topic="'+esc(x.id)+'"><h3>'+esc(x.label||x.id)+'</h3>'+(x.summary?'<p class="meta">'+esc(x.summary)+'</p>':'')+'<div class="dash-tiles">'+[['演題',ts.length],['AIおすすめ',ts.filter(t=>recommendation(t)?.recommended).length],['★ 注目',c('attention')],['聴講予定',c('planned')],['聴講済み',c('done')],['メモあり',ts.filter(t=>notes.has(t.id)).length]].map(([k,v])=>'<div class="tile"><div class="meta">'+k+'</div><b>'+v+'</b></div>').join('')+'</div><div class="actions">'+button('topic-open','このトピックの演題を見る',x.id)+'</div></article>'}).join('')}
   function renderFilters(){
+    const day=visibleDay();
     if(order==='poster-slot'&&ptype!=='poster')order='time';
     $('#filters').hidden=!['talks','schedule'].includes(view);
     $('#date').innerHTML='<option value="all" '+(day==='all'?'selected':'')+'>全日程</option>'+CONF.dates.map(d=>'<option value="'+esc(d)+'" '+(day===d?'selected':'')+'>'+esc(d)+'</option>').join('');
@@ -459,7 +472,7 @@
   }
   function resetFilters(){
     clearSearch();
-    day='all';session='';topicId='';ptype='all';bookmark='all';order='time';openId='';
+    filterByDay('all');topicId='';ptype='all';bookmark='all';order='time';
     $('#filters').dataset.expanded='false';
     $('#extraFilters').setAttribute('aria-expanded','false');
   }
@@ -630,7 +643,7 @@
   }
   function renderTalks(){
     rememberSections();
-    const kind=view==='schedule'?'planned':bookmark,byTime=order==='time',byPosterSlot=order==='poster-slot';
+    const day=visibleDay(),kind=view==='schedule'?'planned':bookmark,byTime=order==='time',byPosterSlot=order==='poster-slot';
     const sorter=byPosterSlot?(a,b)=>sortPosterSlots(a,b)||sortPostersInSlot(a,b):order==='id'?sortById:order==='priority'?sortByPriority:sortTalks;
     const terms=searchTerms(query);
     const topicObj=topicById.get(topicId),topicSet=topicObj?new Set(topicObj.presentationIds):null;
@@ -656,6 +669,13 @@
     $('#filterSummary').textContent=(topicObj?'トピック：'+(topicObj.label||topicObj.id)+' · ':'')+(session?'この枠の全演題 · ':'')+(query?'検索結果 ':'該当 ')+(blocks.length?blocks.length+'枠・演題 ':'')+matchCount+'件'+(session?'（枠の絞り込み中）':'')+' · '+({time:'時間順',id:'演題番号順',priority:'優先度順（S→C、同順位は時間順）','poster-slot':'ポスター枠内の優先順'})[order];
     let html=ANALYSIS.preview?'<div class="warning">プレビュー：関心・候補・予定の確認が完了していません。予定は未確定です。</div>':'';html+=session?button('clear-session','枠の絞り込みを解除'):'';html+=topicObj?button('clear-topic','トピックの絞り込みを解除'):'';if(blocks.length)html+='<section><h2>枠全体の聴講予定</h2>'+blocks.map(symposiumPlanHTML).join('')+'</section>';if(view==='schedule')html+=myPlanHTML()+(ptype!=='oral'?posterRouteHTML():'');if(view==='schedule'&&planItems.length)html+='<details><summary>AIの聴講予定案（自分の聴講予定とは別）</summary>'+planItems.map(p=>{const talk=talkMap.get(p.presentationId);return '<div>'+esc(p.kind==='talk'?(talk?.date+' '+(p.start||talk?.start)+'–'+(p.end||talk?.end)+' '+(talk?.title||p.presentationId)):(p.date+' '+p.start+'–'+p.end+' '+(p.title||'固定予定')))+'</div>'}).join('')+button('adopt-plan','この案を聴講予定に追加')+'</details>';
     if(view==='schedule'&&ptype!=='oral')html+=reviewRows.size?'<div class="actions"><button data-view="poster-review">ポスター巡回・評価を開く</button></div>':posterPlanHTML();
+    if(view==='schedule'&&!matchCount){
+      if(!DATA.talks.some(t=>flag('planned',t.id))){
+        html+='<div class="empty"><p>演題単位の聴講予定はまだありません。</p>'+findTalkForPlan()+'</div>';
+      }else{
+        html+='<div class="empty"><p>現在の絞り込み（'+esc(day==='all'?'全日程':day)+'）に合う聴講予定の演題はありません。</p>'+button('reset-filters','絞り込みを解除')+'</div>';
+      }
+    }
     if(shown.some(t=>t.source?.status!=='verified'))html+='<p class="meta">「原本未照合」の印は、著者・本文などの原本との最終照合が済んでいないことを示します。重要な情報は原本PDFで確認してください。</p>';
     if(byPosterSlot)html+='<p class="meta">'+POSTER_ORDER_HELP+' 順位は現在の絞り込み結果から計算します。</p>';
     let previous=null;
@@ -677,7 +697,11 @@
       if(openId!==t.id)html+='<div class="talk-tools">'+button('flag','★ 注目',t.id,'data-kind="attention" aria-pressed="'+!!flag('attention',t.id)+'"')+button('open','メモ・分類を開く',t.id)+'</div>';
       html+=openId===t.id?panel(t):abstractDetails(t);html+='</article>';previous=t;
     }
-    if(!rows.length&&!blocks.length)html+='<div class="empty"><p>条件に合う演題はありません。</p>'+button('catalog-search','全日程の演題を探す')+'</div>';
+    if(view==='talks'&&!rows.length){
+      html+=day!=='all'&&terms.length
+        ?'<div class="empty"><p>'+esc(day)+' に条件に合う演題はありません。</p>'+button('search-all-dates','全日程で検索')+'</div>'
+        :'<div class="empty"><p>条件に合う演題はありません。</p>'+button('reset-filters','絞り込みを解除')+'</div>';
+    }
     if(rows.length>limit)html+=button('more','さらに60件表示');$('#content').innerHTML=html;
   }
   // Posters in one poster session share the whole slot and are visited freely, so they do not clash with each other.
@@ -749,7 +773,7 @@
     if(symposiumDates.length)html+='<div class="actions"><button data-view="symposia">同じ時間帯のシンポジウムを比較</button></div>';
     html+='<article class="card"><h3>参加目的</h3><textarea data-goal="purpose" placeholder="この学会で得たいこと、会いたい人、持ち帰りたいことなど">'+esc(purpose)+'</textarea>'+(goals.length&&!purpose?'<div class="actions">'+button('purpose-draft','登録済みの目標から下書き')+'</div>':'')+'</article>';
     if(goals.length)html+='<article class="card"><h3>目標の進捗</h3>'+goals.map((g,i)=>'<label>'+esc(g)+' <input class="inline-field" type="number" min="0" data-goal="'+i+'" value="'+esc(get('goal',String(i),'0'))+'" aria-label="目標の進捗"></label>').join('')+'</article>';
-    html+='<article class="card"><h3>次の聴講予定</h3>'+(next.length?next.map(t=>'<div class="session-row">'+esc(t.date.slice(5)+' '+t.time)+' '+button(t.action,esc(t.title),t.id)+'</div>').join(''):'<p class="meta">これからの聴講予定はありません。「聴講予定」で追加できます。</p>')+'<div class="actions"><button data-view="schedule">聴講予定を開く</button>'+button('now','今の発表へ')+'</div></article>';
+    html+='<article class="card"><h3>次の聴講予定</h3>'+(next.length?next.map(t=>'<div class="session-row">'+esc(t.date.slice(5)+' '+t.time)+' '+button(t.action,esc(t.title),t.id)+'</div>').join(''):'<p class="meta">これからの聴講予定はありません。</p>')+'<div class="actions">'+(next.length?'':findTalkForPlan())+'<button data-view="schedule">聴講予定を開く</button>'+button('now','今の発表へ')+'</div></article>';
     html+=FOLLOW_GROUPS.map(([label,tags])=>{const items=followItems(tags);return '<article class="card"><h3>'+esc(label)+'（'+items.length+'）</h3>'+(items.length?'<ul class="follow-list">'+items.slice(0,20).map(followHTML).join('')+'</ul>'+(items.length>20?'<p class="meta">新しい20件を表示</p>':''):'<p class="meta">メモ内の【'+esc(tags.join('】【'))+'】の見出しがここに集まります。</p>')+'</article>'}).join('');
     html+='<article class="card"><h3>バックアップ</h3>'+storageWarnings()+folderNoticeHTML()+lastExportHTML()+'<div class="actions">'+button('json','JSONを書き出し')+button('markdown','Markdown保存')+button('handoff-show','選択をコード・QRで移す')+'</div></article>';
     $('#content').innerHTML=html;
@@ -789,7 +813,17 @@
   }
   function showSession(id){const t=talkMap.get(id),s=sessionMap.get(t.sessionId);showDialog(s.title+' / '+s.date+' '+s.start+'–'+(s.end||'未確認'),'<p>'+esc(room(t))+' '+pdfLink(s.source?.pdfPage,'公式プログラムPDF')+'</p>'+button('scope','この枠の全演題',s.id)+DATA.talks.filter(x=>x.sessionId===s.id).sort(sortTalks).map(x=>'<div class="session-row '+(current(x)?'current':'')+'">'+esc(range(x))+' '+button('session-talk',esc(x.id+' '+x.title),x.id)+'</div>').join(''))}
   function showAssets(roomId=''){const r=roomMap.get(roomId);let list=DATA.assets||[];if(r?.mapId)list=[...list.filter(a=>a.id===r.mapId),...list.filter(a=>a.id!==r.mapId)];showDialog('会場図・タイムテーブル',list.length?list.map(a=>'<details><summary>'+esc(a.label)+'</summary>'+pdfLink(a.source?.pdfPage,'PDFで開く')+(a.image?'<p><img class="asset" loading="lazy" decoding="async" src="'+esc(a.image)+'" alt="'+esc(a.label)+'"></p>':'<p>画像未収録。原本PDFを確認してください。</p>')+'</details>').join(''):'<p>会場図・タイムテーブルは未収録です。</p>')}
-  function openTalk(id){if(openId===id){openId='';render();return}const t=talkMap.get(id);if(!t)return;if(day!=='all')day=t.date;if(ptype!=='all'&&ptypeOf(t)!==ptype)ptype='all';if(topicId&&!topicById.get(topicId)?.presentationIds.includes(id))topicId='';openId=id;forcedId=id;if(!['talks','schedule'].includes(view))view='talks';if(session&&session!==t.sessionId)session='';render();requestAnimationFrame(()=>document.querySelector('[data-talk="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start',behavior:'smooth'}))}
+  function openTalk(id){
+    if(openId===id){openId='';render();return}
+    const t=talkMap.get(id);if(!t)return;
+    if(!['talks','schedule'].includes(view))view='talks';
+    if(!onDay(t))filterByDay(t.date);
+    if(ptype!=='all'&&ptypeOf(t)!==ptype)ptype='all';
+    if(topicId&&!topicById.get(topicId)?.presentationIds.includes(id))topicId='';
+    if(session&&session!==t.sessionId)session='';
+    openId=id;forcedId=id;render();
+    requestAnimationFrame(()=>document.querySelector('[data-talk="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start',behavior:'smooth'}));
+  }
   function showNow(){const n=now();showDialog('進行中・次の発表 / '+n.date+' '+n.time,'<div class="tools"><select id="nowBookmark"><option value="all">全演題</option><option value="recommended">AIおすすめ</option><option value="attention">注目</option><option value="planned">聴講予定</option><option value="either">注目 または 聴講予定</option></select><select id="nowRoom"><option value="">全会場</option>'+DATA.rooms.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')+'</select>'+button('now-refresh','更新')+'</div><div id="nowRows"></div>');renderNow()}
   function renderNow(){const n=now(),k=$('#nowBookmark').value,r=$('#nowRoom').value;let rows=DATA.talks.filter(t=>t.date===n.date&&(!r||t.roomId===r)&&match(t,k)&&current(t,n));let label='進行中';if(!rows.length){label='今後の発表';rows=DATA.talks.filter(t=>t.date===n.date&&(!r||t.roomId===r)&&match(t,k)&&C.minute(start(t))>=n.minute).sort(sortTalks).slice(0,25)}$('#nowRows').innerHTML='<h3>'+label+'</h3>'+(rows.length?rows.map(t=>'<div class="session-row">'+esc(range(t)+' '+room(t))+' '+button('now-open',esc(t.id+' '+t.title),t.id)+button('session','このセッション',t.id)+'</div>').join(''):'<p>条件に合う発表はありません。学会日程：'+esc(CONF.dates.join('、'))+'</p>')}
   function showEdit(type,id){editing={type,id};let html='';const t=talkMap.get(id),n=engine.state.operations[id];
@@ -854,11 +888,13 @@
       else clearSearch();
       render();
       if(a==='clear-search')$('#search').focus();
+    }else if(a==='search-all-dates'&&view==='talks'){
+      filterByDay('all');render();$('#search').focus();
     }else if(a==='guide'){
       showDialog('使い方ガイド',
         '<ol class="guide-steps">'
-        + '<li><strong>演題を探す</strong><p>「演題検索・メモ」でタイトル、著者、所属、演題番号を検索できます。別の日の演題も探すときは日付を「全日程」にします。</p></li>'
-        + '<li><strong>候補と予定を分ける</strong><p>気になる演題に「★ 注目」を付けます。聴きに行く演題は「メモ・分類を開く」から「✓ 聴講予定」を選びます。「分類ラベル」で候補やメモのある演題を絞れます。</p></li>'
+        + '<li><strong>演題を探す</strong><p>「演題検索・メモ」は最初に全日程を表示します。タイトル、著者、所属、演題番号で検索できます。</p></li>'
+        + '<li><strong>候補と予定を分ける</strong><p>気になる演題に「★ 注目」を付けます。聴きに行く演題は「メモ・分類を開く」から「聴講予定に追加」を選びます。「分類ラベル」で候補やメモのある演題を絞れます。</p></li>'
         + '<li><strong>メモを残す</strong><p>演題を開き、メモ欄に書いて「メモを追加」を押します。「疑問」などのタグを押すと見出しを挿入できます。演題に結び付かない記録は「自由メモ」へ。</p></li>'
         + '<li><strong>自分の関心で予習する</strong><p>「設定」で研究関心を入力し、演題の「3分予習をコピー」でAIへの依頼文を作れます。</p></li>'
         + '<li><strong>別の端末へ持ち出す</strong><p>「保存・受け渡し」からJSONを書き出し、移行先の同じ学会のアプリに取り込みます。メモと研究関心も含まれます。</p></li></ol>'
@@ -926,11 +962,11 @@
     }
     else if(a==='sym-session'||a==='sym-talk'){
       const targetSession=sessionMap.get(a==='sym-session'?id:t.sessionId);
-      view='talks';day=targetSession.date;session=targetSession.id;ptype='all';topicId='';bookmark='all';query='';$('#search').value='';forcedId='';openId='';limit=60;
+      view='talks';catalogDay=targetSession.date;session=targetSession.id;ptype='all';topicId='';bookmark='all';query='';$('#search').value='';forcedId='';openId='';limit=60;
       if(a==='sym-talk')openTalk(id);else render();
     }
-    else if(a==='scope'){const s=sessionMap.get(id);day=s.date;session=s.id;bookmark='all';view='talks';query='';$('#search').value='';limit=60;forcedId='';$('#dialog').close();render()}
-    else if(a==='session-talk'){const item=talkMap.get(id);day=item.date;session=item.sessionId;bookmark='all';view='talks';query='';$('#search').value='';$('#dialog').close();openId='';openTalk(id)}
+    else if(a==='scope'){const s=sessionMap.get(id);catalogDay=s.date;session=s.id;bookmark='all';view='talks';query='';$('#search').value='';limit=60;forcedId='';$('#dialog').close();render()}
+    else if(a==='session-talk'){const item=talkMap.get(id);catalogDay=item.date;session=item.sessionId;bookmark='all';view='talks';query='';$('#search').value='';$('#dialog').close();openId='';openTalk(id)}
     else if(a==='maps')showAssets(id);
     else if(a==='pdf'){const page=Number(b.dataset.page);if(pdfURL)window.open(pdfURL+'#page='+page,'_blank','noopener');else showDialog('原本PDFを開く','<p>PDFページ番号：'+page+'</p><p><a href="'+esc(CONF.pdfFilename)+'#page='+page+'" target="_blank" rel="noopener">同じフォルダのPDFを開く</a></p><label>または端末内のPDFを選択<input id="selectPDF" type="file" accept="application/pdf,.pdf" data-page="'+page+'"></label><p>ページ移動はPDFビューアによって対応が異なります。</p>')}
     else if(a==='edit-time')showEdit('time',id);
@@ -967,13 +1003,13 @@
     else if(a==='picks-prompt')await copy(picksPrompt());
     else if(a==='picks-import'){let r;try{r=parsePicks($('#picksInput').value)}catch(err){toast(err.message);return}if(!confirm('「'+r.title+'」の候補 '+r.items.length+'件を取り込みますか？'+(r.unknown.length?'\nこの学会にない番号 '+r.unknown.length+'件は除外します：'+r.unknown.slice(0,10).join(' '):'')))return;update('prompt','picks.p-'+C.uid().replace(/[^\w-]/g,'').slice(0,10),JSON.stringify({title:r.title,items:r.items,importedAt:new Date().toISOString()}));$('#picksInput').value='';render();toast(r.items.length+'件の候補を取り込みました。「分類」の「追加の候補」で一覧できます')}
     else if(a==='picks-delete'){const s=pickSets().find(x=>x.id===id);if(s&&confirm('取り込んだ候補「'+s.title+'」を削除しますか？')){update('prompt','picks.'+id,'');render()}}
-    else if(a==='topic-open'){topicId=id;view='talks';day='all';bookmark='all';session='';query='';$('#search').value='';limit=60;forcedId='';openId='';render()}else if(a==='clear-topic'){topicId='';render()}
+    else if(a==='topic-open'){topicId=id;view='talks';catalogDay='all';bookmark='all';session='';query='';$('#search').value='';limit=60;forcedId='';openId='';render()}else if(a==='clear-topic'){topicId='';render()}
     else if(a==='now')showNow();else if(a==='now-refresh')renderNow();else if(a==='now-open'){$('#dialog').close();openId='';openTalk(id)}
     else if(a==='connect-help')showDialog('フォルダを接続できませんでした','<p class="warning">'+esc(connectProblem)+'</p><p class="meta">'+esc(connectDetail)+'</p><p>もう一度「フォルダを選択」を押すと、手順と対処を表示します。</p>');
     else if(a==='connect')await connect();else if(a==='cycle')await cycle(true);else if(a==='disconnect')await disconnect();else if(a==='resume'){try{if(!remembered)return;if(await remembered.requestPermission({mode:'readwrite'})==='granted'){connectProblem='';connectDetail='';await beginFolder(remembered);toast('フォルダ「'+(folder?.name||'')+'」に再接続しました')}else explainConnect({name:'NotGranted'},'resume')}catch(err){explainConnect(err,'resume')}}
     else if(a==='grant-write')await grantWrite();
   });
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;view=b.dataset.view;forcedId='';limit=60;render()});
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;view=b.dataset.view;if(session&&!onDay(sessionMap.get(session)))session='';forcedId='';limit=60;render()});
   document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();submitForm(f)});
   // Ctrl/Cmd+Enter saves the form being typed in (not while an IME is composing).
   document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!(e.ctrlKey||e.metaKey)||e.isComposing)return;const f=e.target.closest?.('form[data-form]');if(!f)return;e.preventDefault();submitForm(f)});
@@ -1000,7 +1036,7 @@
     clearTimeout(searchTimer);
     searchTimer=setTimeout(()=>{if(['talks','schedule'].includes(view)){renderTalks();growAll()}},180);
   }if(e.target.dataset.prompt){update('prompt',e.target.dataset.prompt,e.target.value)}if(e.target.dataset.goal)update('goal',e.target.dataset.goal,e.target.value);if(e.target.dataset.noteTemplate)update('prompt','noteTemplate',e.target.value);if(e.target.dataset.noteTags)update('prompt','noteTags',e.target.value)});
-  document.addEventListener('change',e=>{captureDraft(e.target);if(e.target.id==='symDate'){comparisonDate=e.target.value;render()}else if(e.target.id==='symAxis'){reasonAxis=e.target.value;render()}else if(e.target.id==='date'){day=e.target.value;session='';openId='';forcedId='';limit=60;render()}else if(e.target.id==='bookmark'){bookmark=e.target.value;forcedId='';render()}else if(e.target.id==='ptype'){ptype=e.target.value;forcedId='';limit=60;render()}else if(e.target.id==='sort'){order=e.target.value;if(order==='poster-slot')ptype='poster';limit=60;render()}else if(e.target.id==='session'){session=e.target.value;forcedId='';limit=60;render()}else if(e.target.dataset.tier){update('tier',e.target.dataset.tier,e.target.value);render()}else if(e.target.id==='importJSON'){importJSON([...e.target.files]);e.target.value=''}else if(e.target.id==='selectPDF'){const file=e.target.files[0];if(!file)return;if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(file);const page=e.target.dataset.page;showDialog('原本PDF','<p><a href="'+esc(pdfURL)+'#page='+page+'" target="_blank" rel="noopener">選択したPDFの '+page+' ページを開く</a></p>')}else if(['nowRoom','nowBookmark'].includes(e.target.id))renderNow()});
+  document.addEventListener('change',e=>{captureDraft(e.target);if(e.target.id==='symDate'){comparisonDate=e.target.value;render()}else if(e.target.id==='symAxis'){reasonAxis=e.target.value;render()}else if(e.target.id==='date'){filterByDay(e.target.value);render()}else if(e.target.id==='bookmark'){bookmark=e.target.value;forcedId='';render()}else if(e.target.id==='ptype'){ptype=e.target.value;forcedId='';limit=60;render()}else if(e.target.id==='sort'){order=e.target.value;if(order==='poster-slot')ptype='poster';limit=60;render()}else if(e.target.id==='session'){session=e.target.value;forcedId='';limit=60;render()}else if(e.target.dataset.tier){update('tier',e.target.dataset.tier,e.target.value);render()}else if(e.target.id==='importJSON'){importJSON([...e.target.files]);e.target.value=''}else if(e.target.id==='selectPDF'){const file=e.target.files[0];if(!file)return;if(pdfURL)URL.revokeObjectURL(pdfURL);pdfURL=URL.createObjectURL(file);const page=e.target.dataset.page;showDialog('原本PDF','<p><a href="'+esc(pdfURL)+'#page='+page+'" target="_blank" rel="noopener">選択したPDFの '+page+' ページを開く</a></p>')}else if(['nowRoom','nowBookmark'].includes(e.target.id))renderNow()});
   document.addEventListener('change',e=>{if(e.target.dataset.preparation){update('preparation',e.target.dataset.preparation,e.target.value);render()}else if(e.target.id==='prepDate'){prepDay=e.target.value;render()}
     else if(e.target.id==='posterReviewScope'){reviewScope=e.target.value;reviewId='';reviewLimit=40;render()}
     else if(e.target.id==='posterReviewDate'){reviewDate=e.target.value;reviewId='';render()}});
